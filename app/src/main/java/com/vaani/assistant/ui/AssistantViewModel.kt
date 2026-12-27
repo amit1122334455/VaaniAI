@@ -128,24 +128,19 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         }
         voiceManager.onError = { err ->
             val isSilence = err.contains("Sunai nahi", true) || err.contains("detect nahi", true)
-            if (continuousSessionActive && isSilence) {
+            if (continuousSessionActive && isSilence && consecutiveVoiceMisses < 1) {
                 consecutiveVoiceMisses++
-                if (consecutiveVoiceMisses < 2) {
-                    viewModelScope.launch {
-                        delay(350L)
-                        if (continuousSessionActive && _voicePhase.value == VoicePhase.IDLE) {
-                            voiceManager.startListening(prefs.voiceLanguage.code)
-                        }
+                viewModelScope.launch {
+                    delay(350L)
+                    if (continuousSessionActive && _voicePhase.value == VoicePhase.IDLE) {
+                        voiceManager.startListening(prefs.voiceLanguage.code)
                     }
-                    return@onError
-                } else {
-                    stopVoice()
                 }
-            } else if (!isSilence) {
+            } else {
                 stopVoice()
+                _statusHint.value = err
+                _currentEmotion.value = AvatarEmotion.CURIOUS
             }
-            _statusHint.value = err
-            _currentEmotion.value = AvatarEmotion.CURIOUS
         }
 
         // Auto-reopen mic right after Bhumika finishes speaking in hands-free mode!
