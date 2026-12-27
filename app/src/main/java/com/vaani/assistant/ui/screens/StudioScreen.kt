@@ -118,6 +118,8 @@ fun StudioScreen(
     onBubbleToggle: (Boolean) -> Unit,
     onRequestRuntimePermissions: (Array<String>) -> Unit,
     onUserNameChange: (String) -> Unit,
+    onUserNicknameChange: (String) -> Unit = {},
+    onWakeWordModeChange: (Boolean) -> Unit = {},
     onAssistantNameChange: (String) -> Unit,
     customVrmFile: File? = null,
     onSelectAvatarMode: (AvatarMode) -> Unit = {},
@@ -326,6 +328,7 @@ fun StudioScreen(
                             onElevenLabsVoiceIdChange = onElevenLabsVoiceIdChange,
                             onLanguageChange = onLanguageChange,
                             onContinuousModeChange = onContinuousModeChange,
+                            onWakeWordModeChange = onWakeWordModeChange,
                             onCutePersonalityChange = onCutePersonalityChange,
                             onAutoSpeakChange = onAutoSpeakChange,
                             onConfirmSensitiveChange = onConfirmSensitiveChange,
@@ -348,7 +351,8 @@ fun StudioScreen(
                             onApiKeyChange = onApiKeyChange,
                             onModelChange = onModelChange,
                             onAssistantNameChange = onAssistantNameChange,
-                            onUserNameChange = onUserNameChange
+                            onUserNameChange = onUserNameChange,
+                            onUserNicknameChange = onUserNicknameChange
                         )
                         else -> StudioAccessTab(
                             permReadyCount = permReadyCount,
@@ -665,6 +669,7 @@ private fun StudioVoiceTab(
     onElevenLabsVoiceIdChange: (String) -> Unit,
     onLanguageChange: (VoiceLanguage) -> Unit,
     onContinuousModeChange: (Boolean) -> Unit,
+    onWakeWordModeChange: (Boolean) -> Unit,
     onCutePersonalityChange: (Boolean) -> Unit,
     onAutoSpeakChange: (Boolean) -> Unit,
     onConfirmSensitiveChange: (Boolean) -> Unit,
@@ -829,6 +834,8 @@ private fun StudioVoiceTab(
         ) {
             InsetToggleRow("Hands-free continuous chat", "Auto-reopens mic after each reply", state.continuousVoiceMode, onContinuousModeChange)
             StudioInsetDivider()
+            InsetToggleRow("Wake word (\"Bhumika\")", "Say 'Bhumika' to wake live bubble (uses mic)", state.wakeWordMode, onWakeWordModeChange)
+            StudioInsetDivider()
             InsetToggleRow("Sweet & shy mood", "Natural giggles, warmth & soft tone", state.cutePersonality, onCutePersonalityChange)
             StudioInsetDivider()
             InsetToggleRow("Auto-speak replies", "Reads every response out loud", state.autoSpeak, onAutoSpeakChange)
@@ -849,7 +856,8 @@ private fun StudioAiTab(
     onApiKeyChange: (String) -> Unit,
     onModelChange: (String) -> Unit,
     onAssistantNameChange: (String) -> Unit,
-    onUserNameChange: (String) -> Unit
+    onUserNameChange: (String) -> Unit,
+    onUserNicknameChange: (String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         StudioSectionHeader("AI Brain Provider")
@@ -931,6 +939,20 @@ private fun StudioAiTab(
                     colors = studioTextFieldColors()
                 )
             }
+            val presets = listOf("Sir ji", "Mr.", "Jaan", "Dear", "Boss")
+            ChipSection("She Calls You", presets, presets.indexOf(state.userNickname)) {
+                onUserNicknameChange(presets[it])
+            }
+            OutlinedTextField(
+                value = state.userNickname,
+                onValueChange = onUserNicknameChange,
+                label = { Text("Sweet Nickname (Custom)") },
+                placeholder = { Text("Sir ji, Jaan, Mr. Amit…", color = VaaniColors.Muted) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = studioTextFieldColors()
+            )
         }
     }
 }

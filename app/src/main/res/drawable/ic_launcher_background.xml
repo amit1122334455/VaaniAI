@@ -3,29 +3,29 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Deep obsidian-velvet radial studio canvas -->
+    <!-- Luxury satin obsidian-navy background with diagonal sapphire & coral light -->
     <path
-        android:fillColor="#080A0F"
+        android:fillColor="#090B10"
         android:pathData="M0,0h108v108h-108z" />
-    <!-- Outer midnight-indigo depth bloom -->
+    <!-- Top-left cool slate-sapphire atmospheric sheen -->
     <path
-        android:fillColor="#141C30"
-        android:fillAlpha="0.80"
-        android:pathData="M54,6a48,48 0 1,0 0,96a48,48 0 1,0 0,-96z" />
-    <!-- Warm coral-rose ambient studio aura -->
+        android:fillColor="#182442"
+        android:fillAlpha="0.62"
+        android:pathData="M24,22a46,46 0 1,0 0,92a46,46 0 1,0 0,-92z" />
+    <!-- Bottom-right warm coral-rose velvet glow -->
     <path
-        android:fillColor="#E05A47"
-        android:fillAlpha="0.16"
-        android:pathData="M54,20a34,34 0 1,0 0,68a34,34 0 1,0 0,-68z" />
-    <!-- Secondary top-left sapphire sheen -->
+        android:fillColor="#D95046"
+        android:fillAlpha="0.22"
+        android:pathData="M82,82a38,38 0 1,0 0,76a38,38 0 1,0 0,-76z" />
+    <!-- Fine diagonal editorial sheen band -->
     <path
-        android:fillColor="#4D7CFF"
-        android:fillAlpha="0.11"
-        android:pathData="M34,26a26,26 0 1,0 0,52a26,26 0 1,0 0,-52z" />
-    <!-- Precision subtle glass bezel ring -->
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.03"
+        android:pathData="M0,0 L62,0 L28,108 L0,108 Z" />
+    <!-- Crisp rounded inner showcase frame -->
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeAlpha="0.10"
+        android:strokeAlpha="0.09"
         android:strokeWidth="0.9"
-        android:pathData="M54,15a39,39 0 1,0 0,78a39,39 0 1,0 0,-78z" />
+        android:pathData="M28,14 L80,14 C87.7,14 94,20.3 94,28 L94,80 C94,87.7 87.7,94 80,94 L28,94 C20.3,94 14,87.7 14,80 L14,28 C14,20.3 20.3,14 28,14 Z" />
 </vector>

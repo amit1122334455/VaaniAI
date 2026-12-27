@@ -3,88 +3,45 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Bhumika AI Liquid Studio Soundwave Orb -->
+    <!-- Bhumika AI — Sculptural Ribbon "B" & Floating Starlight Emblem -->
 
-    <!-- Soft outer acoustic halo ring -->
-    <path
-        android:strokeColor="#FFFFFF"
-        android:strokeAlpha="0.18"
-        android:strokeWidth="1.2"
-        android:pathData="M54,24a30,30 0 1,0 0,60a30,30 0 1,0 0,-60z" />
-
-    <!-- Tilted luminous orbital sweep -->
-    <path
-        android:strokeColor="#FF9E8A"
-        android:strokeAlpha="0.58"
-        android:strokeWidth="1.6"
-        android:strokeLineCap="round"
-        android:pathData="M24,62 C32,76 76,74 84,46" />
-
-    <!-- Symmetrical outer soundwave arcs -->
-    <path
-        android:strokeColor="#F4F2EE"
-        android:strokeAlpha="0.78"
-        android:strokeWidth="2.3"
-        android:strokeLineCap="round"
-        android:pathData="M29,43 C24.5,49.5 24.5,58.5 29,65" />
-    <path
-        android:strokeColor="#F4F2EE"
-        android:strokeAlpha="0.78"
-        android:strokeWidth="2.3"
-        android:strokeLineCap="round"
-        android:pathData="M79,43 C83.5,49.5 83.5,58.5 79,65" />
-
-    <!-- Symmetrical inner coral soundwave arcs -->
-    <path
-        android:strokeColor="#F26F5C"
-        android:strokeWidth="2.5"
-        android:strokeLineCap="round"
-        android:pathData="M34.5,38.5 C29.5,47.5 29.5,60.5 34.5,69.5" />
-    <path
-        android:strokeColor="#F26F5C"
-        android:strokeWidth="2.5"
-        android:strokeLineCap="round"
-        android:pathData="M73.5,38.5 C78.5,47.5 78.5,60.5 73.5,69.5" />
-
-    <!-- Warm glowing aura beneath core sphere -->
-    <path
-        android:fillColor="#F06A56"
-        android:fillAlpha="0.28"
-        android:pathData="M54,34a20,20 0 1,0 0,40a20,20 0 1,0 0,-40z" />
-
-    <!-- Outer pearl-glass ring shell -->
-    <path
-        android:fillColor="#F8F7F4"
-        android:pathData="M54,38.5a15.5,15.5 0 1,0 0,31a15.5,15.5 0 1,0 0,-31z" />
-
-    <!-- Deep coral-crimson studio iris -->
+    <!-- Soft ambient warm glow behind emblem -->
     <path
         android:fillColor="#E35644"
-        android:pathData="M54,42a12,12 0 1,0 0,24a12,12 0 1,0 0,-24z" />
+        android:fillAlpha="0.22"
+        android:pathData="M56,56a25,25 0 1,0 0,50a25,25 0 1,0 0,-50z" />
 
-    <!-- Subtle warm inner highlight core -->
+    <!-- Sculpted left vertical stem of luxury "B" (warm ivory pearl) -->
     <path
-        android:fillColor="#FF8872"
-        android:fillAlpha="0.55"
-        android:pathData="M51,45.5a6.5,6.5 0 1,0 0,13a6.5,6.5 0 1,0 0,-13z" />
+        android:fillColor="#F7F5F2"
+        android:pathData="M34,30 C34,27.8 35.8,26 38,26 L45,26 C47.2,26 49,27.8 49,30 L49,78 C49,80.2 47.2,82 45,82 L38,82 C35.8,82 34,80.2 34,78 Z" />
 
-    <!-- Crisp 5-bar symmetrical AI acoustic waveform -->
+    <!-- Upper sweeping pearl-glass lobe -->
     <path
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.9"
+        android:fillColor="#F7F5F2"
+        android:pathData="M43,26 L58,26 C68.5,26 75,32.2 75,40.8 C75,47.6 70.4,52.8 62.6,54.3 L43,54.3 L43,44.2 L56.5,44.2 C60.5,44.2 63,42.3 63,39.5 C63,36.6 60.5,34.8 56.5,34.8 L43,34.8 Z" />
+
+    <!-- Lower signature coral-crimson flowing ribbon lobe -->
+    <path
+        android:fillColor="#EB624F"
+        android:pathData="M43,50.5 L60.5,50.5 C71.6,50.5 78.5,57.2 78.5,66.2 C78.5,75.4 71.2,82 59.5,82 L43,82 L43,72.2 L58,72.2 C62.8,72.2 66,69.8 66,66.2 C66,62.6 62.8,60.3 58,60.3 L43,60.3 Z" />
+
+    <!-- Crisp subtle specular bevel highlight across lower lobe -->
+    <path
+        android:strokeColor="#FFA595"
+        android:strokeAlpha="0.72"
+        android:strokeWidth="1.5"
         android:strokeLineCap="round"
-        android:pathData="M47,52.2 L47,55.8 M50.5,49.8 L50.5,58.2 M54,47.2 L54,60.8 M57.5,49.8 L57.5,58.2 M61,52.2 L61,55.8" />
+        android:pathData="M53,54.5 L60.2,54.5 C65.8,54.5 70.4,57 72.5,61" />
 
-    <!-- Liquid-glass specular crescent highlight (top-left) -->
+    <!-- Signature 4-point floating starlight spark (top-right shoulder) -->
     <path
-        android:strokeColor="#FFFFFF"
-        android:strokeAlpha="0.88"
-        android:strokeWidth="1.6"
-        android:strokeLineCap="round"
-        android:pathData="M43.5,44.5 C46,41.5 50,40 53.5,40" />
+        android:fillColor="#FFD8CE"
+        android:pathData="M78,20 L79.8,26.2 L86,28 L79.8,29.8 L78,36 L76.2,29.8 L70,28 L76.2,26.2 Z" />
 
-    <!-- Tiny pearl orbit spark -->
+    <!-- Tiny pearl companion accent dot -->
     <path
-        android:fillColor="#FFE2DA"
-        android:pathData="M69.5,33a2.3,2.3 0 1,0 0,4.6a2.3,2.3 0 1,0 0,-4.6z" />
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.88"
+        android:pathData="M67.5,20.5a1.8,1.8 0 1,0 0,3.6a1.8,1.8 0 1,0 0,-3.6z" />
 </vector>

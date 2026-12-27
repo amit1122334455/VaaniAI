@@ -292,70 +292,59 @@ fun StudioBrandMark(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(size * 0.84f)) {
-            val c = Offset(this.size.width / 2f, this.size.height / 2f)
-            val r = this.size.minDimension / 2f
-
-            // Outer delicate halo ring
-            drawCircle(
-                color = Color.White.copy(alpha = 0.22f),
-                radius = r * 0.88f,
-                center = c,
-                style = Stroke(width = r * 0.06f)
+        Canvas(modifier = Modifier.size(size * 0.78f)) {
+            val w = this.size.width
+            val h = this.size.height
+            // Sculptural geometric "B" stem
+            drawRoundRect(
+                color = Color(0xFFF7F5F2),
+                topLeft = Offset(w * 0.14f, h * 0.12f),
+                size = androidx.compose.ui.geometry.Size(w * 0.24f, h * 0.76f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.06f, w * 0.06f)
             )
-            // Soft coral inner bloom
-            drawCircle(
-                color = accent.copy(alpha = 0.34f),
-                radius = r * 0.56f,
-                center = c
+            // Upper pearl lobe
+            drawRoundRect(
+                color = Color(0xFFF7F5F2),
+                topLeft = Offset(w * 0.26f, h * 0.12f),
+                size = androidx.compose.ui.geometry.Size(w * 0.50f, h * 0.36f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.18f, w * 0.18f)
             )
-            // Symmetrical soundwave brackets
-            val waveStroke = Stroke(width = r * 0.13f, cap = StrokeCap.Round)
-            val arcTop = c.y - r * 0.42f
-            val arcH = r * 0.84f
-            drawArc(
+            drawRoundRect(
+                color = Color(0xFF141926),
+                topLeft = Offset(w * 0.38f, h * 0.22f),
+                size = androidx.compose.ui.geometry.Size(w * 0.20f, h * 0.16f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.08f, w * 0.08f)
+            )
+            // Lower signature coral lobe
+            drawRoundRect(
                 color = accent,
-                startAngle = 140f,
-                sweepAngle = 80f,
-                useCenter = false,
-                topLeft = Offset(c.x - r * 0.72f, arcTop),
-                size = androidx.compose.ui.geometry.Size(r * 0.56f, arcH),
-                style = waveStroke
+                topLeft = Offset(w * 0.26f, h * 0.46f),
+                size = androidx.compose.ui.geometry.Size(w * 0.56f, h * 0.42f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.20f, w * 0.20f)
             )
-            drawArc(
-                color = accent,
-                startAngle = -40f,
-                sweepAngle = 80f,
-                useCenter = false,
-                topLeft = Offset(c.x + r * 0.16f, arcTop),
-                size = androidx.compose.ui.geometry.Size(r * 0.56f, arcH),
-                style = waveStroke
+            drawRoundRect(
+                color = Color(0xFF141926),
+                topLeft = Offset(w * 0.38f, h * 0.57f),
+                size = androidx.compose.ui.geometry.Size(w * 0.24f, h * 0.20f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.10f, w * 0.10f)
             )
-            // Pearl ring + luminous coral studio core
-            drawCircle(color = Color(0xFFF8F7F4), radius = r * 0.44f, center = c)
-            drawCircle(color = accent, radius = r * 0.31f, center = c)
-            // Crisp 5-bar symmetrical AI acoustic waveform
-            val barW = r * 0.068f
-            val offsets = floatArrayOf(-0.20f, -0.10f, 0f, 0.10f, 0.20f)
-            val heights = floatArrayOf(0.06f, 0.12f, 0.18f, 0.12f, 0.06f)
-            for (idx in offsets.indices) {
-                drawLine(
-                    color = Color.White,
-                    start = Offset(c.x + r * offsets[idx], c.y - r * heights[idx]),
-                    end = Offset(c.x + r * offsets[idx], c.y + r * heights[idx]),
-                    strokeWidth = barW,
-                    cap = StrokeCap.Round
-                )
-            }
-            // Delicate liquid-glass top-left specular arc
-            drawArc(
-                color = Color.White.copy(alpha = 0.85f),
-                startAngle = 212f,
-                sweepAngle = 52f,
-                useCenter = false,
-                topLeft = Offset(c.x - r * 0.25f, c.y - r * 0.25f),
-                size = androidx.compose.ui.geometry.Size(r * 0.50f, r * 0.50f),
-                style = Stroke(width = r * 0.055f, cap = StrokeCap.Round)
+            // Floating 4-point starlight spark
+            val sx = w * 0.80f
+            val sy = h * 0.20f
+            val sr = w * 0.13f
+            drawLine(
+                color = Color(0xFFFFD8CE),
+                start = Offset(sx, sy - sr),
+                end = Offset(sx, sy + sr),
+                strokeWidth = w * 0.06f,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = Color(0xFFFFD8CE),
+                start = Offset(sx - sr, sy),
+                end = Offset(sx + sr, sy),
+                strokeWidth = w * 0.06f,
+                cap = StrokeCap.Round
             )
         }
     }

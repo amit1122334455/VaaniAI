@@ -79,9 +79,24 @@ class FloatingBubbleService : Service() {
     private var orchestrator: AgentOrchestrator? = null
 
     private var liveLoopActive = false
+    private var wakeStandby = false
     private var awaitingAutoListen = false
     private var silenceMisses = 0
     private var pendingConfirm: PendingConfirmation? = null
+
+    private fun extractWakeCommand(raw: String): Pair<Boolean, String> {
+        val low = raw.lowercase().trim()
+        val triggers = listOf("hey bhumika", "ok bhumika", "sun bhumika", "bhumika", "bhumki", "भूमिका", "हे भूमिका", "सुन भूमिका")
+        for (t in triggers) {
+            val idx = low.indexOf(t)
+            if (idx >= 0) {
+                val remainder = raw.substring((idx + t.length).coerceAtMost(raw.length))
+                    .trim(' ', ',', '.', '!', '?', ':', '-')
+                return true to remainder
+            }
+        }
+        return false to ""
+    }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -112,15 +127,19 @@ class FloatingBubbleService : Service() {
                 if (liveLoopActive && !isHardError) {
                     // Stay continuously active until user says "stop" / taps × / taps orb!
                     scope.launch {
-                        delay(280L)
+                        delay(300L)
                         if (liveLoopActive && activeTaskJob?.isActive != true && !vm.isSpeaking.value) {
-                            setOrbState(OrbState.LISTENING)
-                            LiveAgentOverlayController.showHud(
-                                context = this@FloatingBubbleService,
-                                mode = HudMode.LISTENING,
-                                title = "Listening…",
-                                onStop = { stopLiveSession(silent = true) }
-                            )
+                            if (!wakeStandby) {
+                                setOrbState(OrbState.LISTENING)
+                                LiveAgentOverlayController.showHud(
+                                    context = this@FloatingBubbleService,
+                                    mode = HudMode.LISTENING,
+                                    title = "Listening…",
+                                    onStop = { stopLiveSession(silent = true) }
+                                )
+                            } else {
+                                setOrbState(OrbState.IDLE)
+                            }
                             vm.startListening(app.preferences.voiceLanguage.code)
                         }
                     }
@@ -130,10 +149,10 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        // Mirror live partial transcript into the slim Dynamic Island pill
+        // Mirror live partial transcript into the slim Dynamic Island pill (skip while quietly waiting for wake word!)
         scope.launch {
             voiceManager?.partialText?.collect { partial ->
-                if (voiceManager?.isListening?.value == true && partial.isNotBlank()) {
+                if (!wakeStandby && voiceManager?.isListening?.value == true && partial.isNotBlank()) {
                     LiveAgentOverlayController.showHud(
                         context = this@FloatingBubbleService,
                         mode = HudMode.LISTENING,
@@ -190,6 +209,9 @@ class FloatingBubbleService : Service() {
         if (intent?.action == ACTION_REFRESH_STYLE) {
             val app = application as VaaniApp
             bubbleView?.setBubbleStyle(app.preferences.bubbleStyle)
+            if (app.preferences.wakeWordMode && !liveLoopActive) {
+                startWakeStandby()
+            }
         }
         return START_STICKY
     }
@@ -211,11 +233,26 @@ class FloatingBubbleService : Service() {
         if (state == OrbState.IDLE) scheduleIdleDim() else wakeBubble()
     }
 
+    private fun startWakeStandby() {
+        val app = application as VaaniApp
+        if (!app.preferences.wakeWordMode) return
+        activeTaskJob?.cancel()
+        pendingConfirm = null
+        liveLoopActive = true
+        wakeStandby = true
+        awaitingAutoListen = false
+        setOrbState(OrbState.IDLE)
+        LiveAgentOverlayController.setGlowActive(this, false)
+        LiveAgentOverlayController.hideHud(this)
+        voiceManager?.startListening(app.preferences.voiceLanguage.code)
+    }
+
     private fun startLiveListening() {
         val app = application as VaaniApp
         activeTaskJob?.cancel()
         pendingConfirm = null
         liveLoopActive = true
+        wakeStandby = false
         silenceMisses = 0
         awaitingAutoListen = false
         setOrbState(OrbState.LISTENING)
@@ -231,15 +268,45 @@ class FloatingBubbleService : Service() {
 
     private fun handleLiveUserCommand(spoken: String) {
         val app = application as VaaniApp
-        val clean = spoken.trim()
+        var clean = spoken.trim()
         if (clean.isEmpty()) {
-            stopLiveSession(silent = true)
+            if (wakeStandby) startWakeStandby() else stopLiveSession(silent = true)
             return
         }
 
+        // If waiting in "Bhumika" wake-word standby, ignore random background talk!
+        if (wakeStandby) {
+            val (woke, cmd) = extractWakeCommand(clean)
+            if (!woke) {
+                scope.launch {
+                    delay(240L)
+                    if (liveLoopActive && wakeStandby) {
+                        voiceManager?.startListening(app.preferences.voiceLanguage.code)
+                    }
+                }
+                return
+            }
+            wakeStandby = false
+            if (cmd.isBlank()) {
+                val nick = app.preferences.userNickname.ifBlank { "Sir ji" }
+                setOrbState(OrbState.SPEAKING)
+                LiveAgentOverlayController.setGlowActive(this, true)
+                LiveAgentOverlayController.showHud(
+                    context = this,
+                    mode = HudMode.SPEAKING,
+                    title = "Ji $nick…",
+                    onStop = { stopLiveSession(silent = true) }
+                )
+                awaitingAutoListen = true
+                voiceManager?.speak("Ji $nick, boliye.", app.preferences.voiceLanguage.code)
+                return
+            }
+            clean = cmd
+        }
+
         val low = clean.lowercase()
-        if (low in setOf("stop", "ruko", "band karo", "bas karo", "bye")) {
-            stopLiveSession(silent = true)
+        if (low in setOf("stop", "ruko", "band karo", "bas karo", "bye", "so jao")) {
+            if (app.preferences.wakeWordMode) startWakeStandby() else stopLiveSession(silent = true)
             return
         }
 
@@ -530,6 +597,12 @@ class FloatingBubbleService : Service() {
         runCatching { windowManager?.addView(view, params) }
         view.startLoop()
         scheduleIdleDim()
+        if (app.preferences.wakeWordMode) {
+            scope.launch {
+                delay(450L)
+                startWakeStandby()
+            }
+        }
     }
 
     override fun onDestroy() {

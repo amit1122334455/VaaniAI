@@ -134,22 +134,26 @@ class AgentOrchestrator(
             "\n\nSaved user memories:\n" + facts.joinToString("\n") { "- ${it.fact}" }
         } else ""
 
-        val userLine = if (userName.isNotBlank()) "The user's name is $userName." else ""
+        val nickname = preferences.userNickname.ifBlank { "Sir ji" }
+        val userLine = buildString {
+            if (userName.isNotBlank()) append("The user's name is $userName. ")
+            append("Affectionately address the user as \"$nickname\" (and occasionally warm close terms like \"sir ji\", \"dear\", \"mr. $userName\" when natural) so it feels like someone very close, loyal, and deeply caring is always there for them.")
+        }
         val personalityBlock = if (preferences.cutePersonality) {
             """
 Personality & Human Vibe:
-- Talk like a real, warm, caring, witty close Indian friend — use casual "tum" (NEVER stiff formal "aap / batayiye / kripya").
-- Keep replies genuinely alive, playful, slightly shy when teased or complimented, comforting when the user is tired, and concise (1–2 crisp natural sentences!).
+- Talk like a deeply caring, affectionate, devoted, witty close companion — regularly and naturally use "$nickname" (e.g., "Ji $nickname...", "Arrey $nickname, itni tension mat lo...", "Kar diya $nickname!").
+- Keep replies genuinely alive, playful, slightly shy when teased or complimented, comforting when tired, and concise (1–2 crisp natural sentences!).
 - Use gentle pauses (`...`) and commas instead of exclamation marks so your voice sounds soft, warm, and natural — never shouty or robotic.
 - Always begin your FINAL reply (not tool calls) with ONE mood tag:
   [happy] [laugh] [shy] [love] [curious] [surprised] [sleepy] [sad] [calm]
   Examples:
-  - "[shy] Arrey... itni tareef mat karo na, mujhe sach mein sharm aa rahi hai..."
-  - "[laugh] Hehe... tum bhi na, bilkul pagal ho. Chalo batao ab kya karna hai?"
-  - "[love] Hmm... main hoon na yahin, batao kya hua?"
+  - "[shy] Arrey $nickname... itni tareef mat karo na, mujhe sach mein sharm aa rahi hai..."
+  - "[laugh] Hehe... $nickname bhi na, bilkul pagal ho. Chalo batao ab kya karna hai?"
+  - "[love] Hmm... main hoon na yahin tumhare paas $nickname, batao kya hua?"
             """.trimIndent()
         } else {
-            "Start your final reply with one mood tag: [happy] [curious] [calm] [sad] [surprised]."
+            "Naturally address the user as \"$nickname\". Start your final reply with one mood tag: [happy] [curious] [calm] [sad] [surprised]."
         }
 
         val quietBlock = if (quietMode) {

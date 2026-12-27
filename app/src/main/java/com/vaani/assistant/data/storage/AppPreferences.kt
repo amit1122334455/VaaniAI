@@ -124,6 +124,14 @@ class AppPreferences(private val context: Context) {
         get() = prefs.getString(KEY_USER_NAME, "")?.trim() ?: ""
         set(value) = prefs.edit().putString(KEY_USER_NAME, value.trim()).apply()
 
+    var userNickname: String
+        get() = prefs.getString(KEY_USER_NICKNAME, "Sir ji")?.trim().takeUnless { it.isNullOrEmpty() } ?: "Sir ji"
+        set(value) = prefs.edit().putString(KEY_USER_NICKNAME, value.trim()).apply()
+
+    var wakeWordMode: Boolean
+        get() = prefs.getBoolean(KEY_WAKE_WORD, false)
+        set(value) = prefs.edit().putBoolean(KEY_WAKE_WORD, value).apply()
+
     var assistantName: String
         get() {
             val saved = prefs.getString(KEY_ASSISTANT_NAME, null)?.trim()
@@ -256,6 +264,8 @@ class AppPreferences(private val context: Context) {
         private const val KEY_CONFIRM_SENSITIVE = "confirm_sensitive"
         private const val KEY_BUBBLE_ENABLED = "bubble_enabled"
         private const val KEY_USER_NAME = "user_name"
+        private const val KEY_USER_NICKNAME = "user_nickname"
+        private const val KEY_WAKE_WORD = "wake_word_mode"
         private const val KEY_ASSISTANT_NAME = "assistant_name"
         private const val KEY_MIGRATED_BHUMIKA = "name_migrated_bhumika"
         private const val KEY_AVATAR_MODE = "avatar_mode"

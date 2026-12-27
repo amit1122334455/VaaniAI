@@ -58,6 +58,8 @@ data class SettingsUiState(
     val confirmSensitive: Boolean = true,
     val bubbleEnabled: Boolean = false,
     val userName: String = "",
+    val userNickname: String = "Sir ji",
+    val wakeWordMode: Boolean = false,
     val assistantName: String = "Bhumika",
     val avatarMode: AvatarMode = AvatarMode.ANIME_2D,
     val vrmModelName: String = "",
@@ -576,6 +578,19 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _settings.value = readSettings()
     }
 
+    fun updateUserNickname(nickname: String) {
+        prefs.userNickname = nickname
+        _settings.value = readSettings()
+    }
+
+    fun updateWakeWordMode(enabled: Boolean) {
+        prefs.wakeWordMode = enabled
+        if (prefs.bubbleEnabled) {
+            FloatingBubbleService.refreshStyle(app)
+        }
+        _settings.value = readSettings()
+    }
+
     fun updateAssistantName(name: String) {
         prefs.assistantName = name
         _settings.value = readSettings()
@@ -722,6 +737,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             confirmSensitive = prefs.confirmSensitiveActions,
             bubbleEnabled = prefs.bubbleEnabled,
             userName = prefs.userName,
+            userNickname = prefs.userNickname,
+            wakeWordMode = prefs.wakeWordMode,
             assistantName = prefs.assistantName,
             avatarMode = prefs.avatarMode,
             vrmModelName = prefs.vrmModelName,
