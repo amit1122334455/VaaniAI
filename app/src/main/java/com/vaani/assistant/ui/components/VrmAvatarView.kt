@@ -302,17 +302,20 @@ fun VrmAvatarView(
                             ): WebResourceResponse? {
                                 val res = assetLoader.shouldInterceptRequest(request.url) ?: return null
                                 val path = request.url.path.orEmpty().lowercase()
-                                // Explicitly enforce ES module MIME type so Chromium NEVER drops .js imports!
+                                // Explicitly enforce MIME types for offline ES modules & binary VRM/GLB!
                                 if (path.endsWith(".js") || path.endsWith(".mjs")) {
                                     res.mimeType = "application/javascript"
                                 } else if (path.endsWith(".html")) {
                                     res.mimeType = "text/html"
+                                } else if (path.endsWith(".vrm") || path.endsWith(".glb")) {
+                                    res.mimeType = "application/octet-stream"
                                 }
                                 return res
                             }
                         }
 
-                        loadUrl("https://appassets.androidplatform.net/assets/vrm_viewer.html?char=$characterTag")
+                        val customFlag = if (!useBuiltinAnime && modelFile.exists()) "1" else "0"
+                        loadUrl("https://appassets.androidplatform.net/assets/vrm_viewer.html?char=$characterTag&custom=$customFlag")
                         webViewRef = this
                     }
                 }

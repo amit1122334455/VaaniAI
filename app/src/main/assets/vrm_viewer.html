@@ -407,8 +407,8 @@
     }
 
     window.vaaniShowBuiltinAnime = (tag) => {
-      if (builtinAnime && currentCharTag === tag) return;
-      buildBuiltinAnime(tag || 'bhumika');
+      if (currentVrm) return;
+      window.vaaniLoadModel('https://appassets.androidplatform.net/assets/models/bhumika.vrm');
     };
 
     const loader = new GLTFLoader();
@@ -510,8 +510,12 @@
         },
         (error) => {
           console.error('Model load error:', error);
-          statusEl.textContent = 'Could not load 3D model';
-          if (window.VaaniBridge?.onModelLoaded) window.VaaniBridge.onModelLoaded(false, String(error?.message || error));
+          try {
+            buildBuiltinAnime('bhumika');
+          } catch (_) {
+            statusEl.textContent = 'Could not load 3D model';
+            if (window.VaaniBridge?.onModelLoaded) window.VaaniBridge.onModelLoaded(false, String(error?.message || error));
+          }
         }
       );
     };
@@ -788,14 +792,16 @@
 
     window.addEventListener('resize', syncSize);
 
-    // Auto-build the adorable built-in 3D anime character IMMEDIATELY on load!
+    // Auto-load the real bundled Pixiv VRoid Studio 3D Anime Girl (AvatarSample_A.vrm)!
     try {
       const params = new URLSearchParams(window.location.search);
-      const initialChar = params.get('char') || 'bhumika';
+      const isCustom = params.get('custom') === '1';
       syncSize();
-      buildBuiltinAnime(initialChar);
+      if (!isCustom) {
+        window.vaaniLoadModel('https://appassets.androidplatform.net/assets/models/bhumika.vrm');
+      }
     } catch (err) {
-      console.error('Builtin 3D init error:', err);
+      console.error('3D init error:', err);
       statusEl.style.display = 'none';
       if (window.VaaniBridge?.onModelLoaded) window.VaaniBridge.onModelLoaded(false, String(err));
     }
