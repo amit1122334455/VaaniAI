@@ -68,7 +68,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             return JSONObject()
                 .put("ok", false)
                 .put("package", pkg)
-                .put("message", "For your safety, Vaani does not read or control banking, UPI, or wallet apps.")
+                .put("message", "For your safety, Bhumika does not read or control banking, UPI, or wallet apps.")
         }
 
         clearNodeCache()
@@ -206,7 +206,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             return failJson("No text input box found on screen. Tap the input/comment field first.")
         }
         if (target.isPassword) {
-            return failJson("For your safety, Vaani never types into password fields.")
+            return failJson("For your safety, Bhumika never types into password fields.")
         }
 
         // Ensure focus before setting text

@@ -108,7 +108,7 @@ import com.vaani.assistant.ui.theme.VaaniColors
 import com.vaani.assistant.ui.theme.VaaniTheme
 
 enum class AppTab(val label: String, val icon: ImageVector) {
-    COMPANION("Vaani", Icons.Rounded.AutoAwesome),
+    COMPANION("Bhumika", Icons.Rounded.AutoAwesome),
     COMMANDS("Hub", Icons.Rounded.Bolt),
     MEMORY("Memory", Icons.Rounded.Description),
     STUDIO("Studio", Icons.Rounded.Tune)

@@ -271,7 +271,7 @@ fun VaaniAvatar3D(
             ) { resId ->
                 Image(
                     painter = painterResource(id = resId),
-                    contentDescription = "Vaani",
+                    contentDescription = "Bhumika",
                     contentScale = ContentScale.Crop,
                     alignment = Alignment.TopCenter,
                     modifier = Modifier.fillMaxSize()

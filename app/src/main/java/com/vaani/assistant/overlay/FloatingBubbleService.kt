@@ -64,7 +64,7 @@ class FloatingBubbleService : Service() {
         )
         val notification = NotificationCompat.Builder(this, VaaniApp.CHANNEL_BUBBLE)
             .setSmallIcon(R.drawable.ic_vaani_tile)
-            .setContentTitle("Vaani AI active")
+            .setContentTitle("Bhumika AI active")
             .setContentText("Tap floating orb to speak from any app")
             .setContentIntent(openIntent)
             .addAction(0, "Stop", stopIntent)
@@ -90,7 +90,7 @@ class FloatingBubbleService : Service() {
             setImageResource(R.drawable.ic_vaani_tile)
             setPadding(padPx, padPx, padPx, padPx)
             elevation = 10f
-            contentDescription = "Open Vaani AI"
+            contentDescription = "Open Bhumika AI"
         }
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

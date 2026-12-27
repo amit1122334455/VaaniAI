@@ -103,8 +103,24 @@ class AppPreferences(private val context: Context) {
         set(value) = prefs.edit().putString(KEY_USER_NAME, value.trim()).apply()
 
     var assistantName: String
-        get() = prefs.getString(KEY_ASSISTANT_NAME, "Vaani")?.trim().takeUnless { it.isNullOrEmpty() } ?: "Vaani"
-        set(value) = prefs.edit().putString(KEY_ASSISTANT_NAME, value.trim()).apply()
+        get() {
+            val saved = prefs.getString(KEY_ASSISTANT_NAME, null)?.trim()
+            if (saved.isNullOrEmpty()) return "Bhumika"
+            if (!prefs.getBoolean(KEY_MIGRATED_BHUMIKA, false) && saved == "Vaani") {
+                prefs.edit()
+                    .putString(KEY_ASSISTANT_NAME, "Bhumika")
+                    .putBoolean(KEY_MIGRATED_BHUMIKA, true)
+                    .apply()
+                return "Bhumika"
+            }
+            return saved
+        }
+        set(value) {
+            prefs.edit()
+                .putString(KEY_ASSISTANT_NAME, value.trim())
+                .putBoolean(KEY_MIGRATED_BHUMIKA, true)
+                .apply()
+        }
 
     // 3D VRM / Anime Avatar Mode
     var avatarMode: AvatarMode
@@ -176,6 +192,7 @@ class AppPreferences(private val context: Context) {
         private const val KEY_BUBBLE_ENABLED = "bubble_enabled"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_ASSISTANT_NAME = "assistant_name"
+        private const val KEY_MIGRATED_BHUMIKA = "name_migrated_bhumika"
         private const val KEY_AVATAR_MODE = "avatar_mode"
         private const val KEY_VRM_NAME = "vrm_model_name"
         private const val KEY_THEME = "app_theme"

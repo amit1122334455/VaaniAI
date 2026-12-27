@@ -70,7 +70,7 @@ fun MemoryScreen(
         Text("Notes & Memory", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(4.dp))
         Text(
-            "Aapke voice notes, scheduled reminders, aur Vaani ki personal memory.",
+            "Aapke voice notes, scheduled reminders, aur Bhumika ki personal memory.",
             style = MaterialTheme.typography.bodyMedium,
             color = VaaniColors.Muted
         )
@@ -186,7 +186,7 @@ fun MemoryScreen(
             if (memories.isEmpty()) {
                 EmptyCard(
                     title = "Memory khaali hai",
-                    subtitle = "Chat mein bolo \"yaad rakhna mujhe chai pasand hai\" — Vaani hamesha yaad rakhegi."
+                    subtitle = "Chat mein bolo \"yaad rakhna mujhe chai pasand hai\" — Bhumika hamesha yaad rakhegi."
                 )
             } else {
                 LazyColumn(

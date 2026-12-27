@@ -311,7 +311,7 @@ Rules:
         )
         if (provider == AiProvider.OPENROUTER) {
             headers["HTTP-Referer"] = "https://vaani-ai.local"
-            headers["X-Title"] = "Vaani AI Assistant"
+            headers["X-Title"] = "Bhumika AI Assistant"
         }
 
         repeat(12) {

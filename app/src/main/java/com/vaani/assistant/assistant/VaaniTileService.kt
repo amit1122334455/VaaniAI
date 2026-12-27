@@ -13,7 +13,7 @@ class VaaniTileService : TileService() {
         super.onStartListening()
         qsTile?.apply {
             state = Tile.STATE_ACTIVE
-            label = "Vaani AI"
+            label = "Bhumika AI"
             updateTile()
         }
     }

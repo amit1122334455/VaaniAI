@@ -52,7 +52,7 @@ data class SettingsUiState(
     val confirmSensitive: Boolean = true,
     val bubbleEnabled: Boolean = false,
     val userName: String = "",
-    val assistantName: String = "Vaani",
+    val assistantName: String = "Bhumika",
     val avatarMode: AvatarMode = AvatarMode.ANIME_2D,
     val vrmModelName: String = "",
     val hasCustomVrm: Boolean = false,

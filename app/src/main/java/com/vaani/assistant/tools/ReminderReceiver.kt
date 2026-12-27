@@ -28,7 +28,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
         val notification = NotificationCompat.Builder(context, VaaniApp.CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_vaani_tile)
-            .setContentTitle("Vaani Reminder")
+            .setContentTitle("Bhumika Reminder")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

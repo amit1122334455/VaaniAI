@@ -107,11 +107,11 @@ class PhoneToolExecutor(
                 "set_alarm" -> setAlarm(
                     hour = args.optInt("hour", 7),
                     minute = args.optInt("minute", 0),
-                    label = args.optString("label", "Vaani Alarm")
+                    label = args.optString("label", "Bhumika Alarm")
                 )
                 "set_timer" -> setTimer(
                     seconds = args.optInt("seconds", 60),
-                    label = args.optString("label", "Vaani Timer")
+                    label = args.optString("label", "Bhumika Timer")
                 )
                 "lookup_contact" -> lookupContact(args.optString("name"))
                 "make_call" -> makeCall(
@@ -359,7 +359,7 @@ class PhoneToolExecutor(
         val intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
             putExtra(AlarmClock.EXTRA_HOUR, h)
             putExtra(AlarmClock.EXTRA_MINUTES, m)
-            putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Vaani Alarm" })
+            putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Bhumika Alarm" })
             putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -376,7 +376,7 @@ class PhoneToolExecutor(
         val sec = seconds.coerceAtLeast(1)
         val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
             putExtra(AlarmClock.EXTRA_LENGTH, sec)
-            putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Vaani Timer" })
+            putExtra(AlarmClock.EXTRA_MESSAGE, label.ifBlank { "Bhumika Timer" })
             putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -610,7 +610,7 @@ class PhoneToolExecutor(
 
     private fun copyToClipboard(text: String): ToolExecutionResult {
         val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cb.setPrimaryClip(ClipData.newPlainText("Vaani AI", text))
+        cb.setPrimaryClip(ClipData.newPlainText("Bhumika AI", text))
         return ok("copy_to_clipboard", "Copied", "Copied text to clipboard.")
     }
 
@@ -636,7 +636,7 @@ class PhoneToolExecutor(
             ?: return fail(
                 "read_screen",
                 "Screen Control OFF",
-                "Vaani AI Screen Control (Accessibility) is not enabled. Ask the user to enable it in Permissions."
+                "Bhumika AI Screen Control (Accessibility) is not enabled. Ask the user to enable it in Permissions."
             )
         val payload = svc.readScreenJson()
         val isOk = payload.optBoolean("ok", false)
@@ -652,7 +652,7 @@ class PhoneToolExecutor(
 
     private suspend fun tapElement(nodeId: Int?, targetText: String): ToolExecutionResult {
         val svc = VaaniAccessibilityService.instance
-            ?: return fail("tap_element", "Screen Control OFF", "Enable Vaani AI Screen Control in Permissions first.")
+            ?: return fail("tap_element", "Screen Control OFF", "Enable Bhumika AI Screen Control in Permissions first.")
         val payload = svc.tapElement(nodeId, targetText)
         val isOk = payload.optBoolean("ok", false)
         if (isOk) delay(550L)
@@ -667,7 +667,7 @@ class PhoneToolExecutor(
 
     private suspend fun doubleTapScreen(xPct: Int, yPct: Int): ToolExecutionResult {
         val svc = VaaniAccessibilityService.instance
-            ?: return fail("double_tap_screen", "Screen Control OFF", "Enable Vaani AI Screen Control in Permissions first.")
+            ?: return fail("double_tap_screen", "Screen Control OFF", "Enable Bhumika AI Screen Control in Permissions first.")
         val payload = svc.doubleTapAtPercent(xPct, yPct)
         val isOk = payload.optBoolean("ok", false)
         if (isOk) delay(400L)
@@ -687,7 +687,7 @@ class PhoneToolExecutor(
         pressSend: Boolean
     ): ToolExecutionResult {
         val svc = VaaniAccessibilityService.instance
-            ?: return fail("type_text", "Screen Control OFF", "Enable Vaani AI Screen Control in Permissions first.")
+            ?: return fail("type_text", "Screen Control OFF", "Enable Bhumika AI Screen Control in Permissions first.")
         if (text.isBlank()) return fail("type_text", "Type text", "Text to type is empty.")
         val payload = svc.typeText(text, nodeId, fieldHint, pressSend)
         val isOk = payload.optBoolean("ok", false)
@@ -703,7 +703,7 @@ class PhoneToolExecutor(
 
     private suspend fun scrollScreen(direction: String): ToolExecutionResult {
         val svc = VaaniAccessibilityService.instance
-            ?: return fail("scroll_screen", "Screen Control OFF", "Enable Vaani AI Screen Control in Permissions first.")
+            ?: return fail("scroll_screen", "Screen Control OFF", "Enable Bhumika AI Screen Control in Permissions first.")
         val payload = svc.scrollScreen(direction)
         val isOk = payload.optBoolean("ok", false)
         if (isOk) delay(550L)
@@ -718,7 +718,7 @@ class PhoneToolExecutor(
 
     private suspend fun globalAction(action: String): ToolExecutionResult {
         val svc = VaaniAccessibilityService.instance
-            ?: return fail("global_action", "Screen Control OFF", "Enable Vaani AI Screen Control in Permissions first.")
+            ?: return fail("global_action", "Screen Control OFF", "Enable Bhumika AI Screen Control in Permissions first.")
         val payload = svc.doGlobalAction(action)
         val isOk = payload.optBoolean("ok", false)
         if (isOk) delay(450L)

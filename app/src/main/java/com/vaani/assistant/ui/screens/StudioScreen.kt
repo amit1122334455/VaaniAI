@@ -690,7 +690,7 @@ fun StudioScreen(
                 StudioToggle("Sweet & shy best-friend mood", "Hansi, muskaan aur sharmile reactions", state.cutePersonality, onCutePersonalityChange)
                 StudioToggle("Auto-speak replies", "Expressive voice mein jawab sunayegi", state.autoSpeak, onAutoSpeakChange)
                 StudioToggle("Confirm calls & replies", "Call / WhatsApp / SMS se pehle poochhegi", state.confirmSensitive, onConfirmSensitiveChange)
-                StudioToggle("Floating bubble orb", "Dusre apps ke upar draggable Vaani button", state.bubbleEnabled) { enable ->
+                StudioToggle("Floating bubble orb", "Dusre apps ke upar draggable Bhumika button", state.bubbleEnabled) { enable ->
                     if (enable && !Settings.canDrawOverlays(context)) {
                         context.startActivity(
                             Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))

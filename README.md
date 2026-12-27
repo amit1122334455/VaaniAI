@@ -1,4 +1,4 @@
-# Vaani AI — Hands-Free Android Voice Assistant
+# Bhumika AI — Hands-Free Android Voice Companion
 
 A native Kotlin / Jetpack Compose personal AI assistant built with a muted matte editorial dark palette (`#0B0C0E` charcoal, `#E6E3DC` bone, `#B8B1A6` stone, `#D65C56` dusty red).
 

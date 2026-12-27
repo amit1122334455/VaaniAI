@@ -206,7 +206,7 @@ fun CommandsScreen(
                     "Koi funny joke sunao",
                     "Mujhe motivate karo",
                     "Yaad rakhna mujhe chai pasand hai",
-                    "Good night Vaani"
+                    "Good night Bhumika"
                 ),
                 accent = Color(0xFFE07D82),
                 icon = Icons.Rounded.Favorite,

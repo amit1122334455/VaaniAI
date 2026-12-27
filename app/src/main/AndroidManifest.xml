@@ -131,7 +131,7 @@
         <service
             android:name=".accessibility.VaaniAccessibilityService"
             android:exported="true"
-            android:label="Vaani AI Screen Control"
+            android:label="Bhumika AI Screen Control"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -145,7 +145,7 @@
         <service
             android:name=".notifications.VaaniNotificationService"
             android:exported="true"
-            android:label="Vaani AI Notifications"
+            android:label="Bhumika AI Notifications"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

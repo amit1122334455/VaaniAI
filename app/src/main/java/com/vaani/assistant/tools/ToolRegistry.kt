@@ -145,14 +145,14 @@ object ToolRegistry {
         ),
         ToolSpec(
             name = "save_note",
-            description = "Save a note locally in Vaani AI.",
+            description = "Save a note locally in Bhumika AI.",
             params = listOf(
                 ToolParam("text", "string", "Note text to save.", required = true)
             )
         ),
         ToolSpec(
             name = "list_notes",
-            description = "List saved notes and reminders from Vaani AI."
+            description = "List saved notes and reminders from Bhumika AI."
         ),
         ToolSpec(
             name = "delete_note",
