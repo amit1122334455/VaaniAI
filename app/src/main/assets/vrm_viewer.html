@@ -427,32 +427,42 @@
     }
 
     function frameObject(obj, isVrm) {
+      if (isVrm && currentVrm) {
+        try { currentVrm.update(0); } catch (_) {}
+      }
+      obj.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(obj);
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
 
       if (isVrm && currentVrm?.humanoid) {
-        const head = currentVrm.humanoid.getNormalizedBoneNode('head');
-        const hips = currentVrm.humanoid.getNormalizedBoneNode('hips');
+        const head = currentVrm.humanoid.getNormalizedBoneNode('head')
+          || currentVrm.humanoid.getRawBoneNode?.('head');
+        const headPos = new THREE.Vector3(0, 1.38, 0);
         if (head) {
-          const headPos = new THREE.Vector3();
           head.getWorldPosition(headPos);
-          if (currentFraming === 'closeup') {
-            controls.target.set(headPos.x, headPos.y + 0.02, headPos.z);
-            camera.position.set(headPos.x, headPos.y + 0.03, headPos.z + 0.56);
-          } else if (currentFraming === 'full' && hips) {
-            const hipPos = new THREE.Vector3();
-            hips.getWorldPosition(hipPos);
-            const midY = (headPos.y + box.min.y) * 0.52;
-            controls.target.set(hipPos.x, midY, hipPos.z);
-            camera.position.set(hipPos.x, midY + 0.08, hipPos.z + 2.35);
-          } else {
-            controls.target.set(headPos.x, headPos.y - 0.04, headPos.z);
-            camera.position.set(headPos.x, headPos.y + 0.02, headPos.z + 0.96);
-          }
-          controls.update();
-          return;
         }
+        // Safe fallback if bone world matrix is still near origin
+        const safeY = (isFinite(headPos.y) && headPos.y > 0.5 && headPos.y < 3.0)
+          ? headPos.y
+          : (isFinite(box.max.y) && box.max.y > 0.5 ? box.max.y * 0.88 : 1.38);
+        const safeX = (isFinite(headPos.x) && Math.abs(headPos.x) < 1.0) ? headPos.x : center.x;
+        const safeZ = (isFinite(headPos.z) && Math.abs(headPos.z) < 1.0) ? headPos.z : center.z;
+        const hTotal = (isFinite(size.y) && size.y > 0.5 && size.y < 4.0) ? size.y : 1.54;
+
+        if (currentFraming === 'closeup') {
+          controls.target.set(safeX, safeY + 0.02, safeZ);
+          camera.position.set(safeX, safeY + 0.04, safeZ + 0.62);
+        } else if (currentFraming === 'full') {
+          const midY = box.min.y + hTotal * 0.50;
+          controls.target.set(safeX, isFinite(midY) ? midY : 0.78, safeZ);
+          camera.position.set(safeX, (isFinite(midY) ? midY : 0.78) + 0.12, safeZ + hTotal * 1.68);
+        } else {
+          controls.target.set(safeX, safeY - 0.10, safeZ);
+          camera.position.set(safeX, safeY - 0.01, safeZ + 1.10);
+        }
+        controls.update();
+        return;
       }
 
       // Generic GLB fallback framing
@@ -498,9 +508,19 @@
               currentVrm = vrm;
               currentRoot = vrm.scene;
               scene.add(vrm.scene);
+              syncSize();
               frameObject(vrm.scene, true);
+              applyPose(vrm, 0);
+              vrm.update(0.016);
+              renderer.render(scene, camera);
               statusEl.style.display = 'none';
-              if (window.VaaniBridge?.onModelLoaded) window.VaaniBridge.onModelLoaded(true, 'VRM loaded');
+              // Wait 2 rendered frames before fading out the 2D fallback portrait
+              requestAnimationFrame(() => {
+                renderer.render(scene, camera);
+                requestAnimationFrame(() => {
+                  if (window.VaaniBridge?.onModelLoaded) window.VaaniBridge.onModelLoaded(true, 'VRM loaded');
+                });
+              });
             } else {
               gltf.scene.traverse((obj) => { obj.frustumCulled = false; });
               currentRoot = gltf.scene;
