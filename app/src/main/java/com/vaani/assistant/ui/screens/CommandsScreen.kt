@@ -44,6 +44,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.vaani.assistant.ui.components.StudioBadge
 import com.vaani.assistant.ui.components.StudioSectionHeader
 import com.vaani.assistant.ui.components.springClickable
