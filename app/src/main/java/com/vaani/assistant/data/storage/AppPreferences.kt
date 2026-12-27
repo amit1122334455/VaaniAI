@@ -8,6 +8,7 @@ import com.vaani.assistant.data.model.AvatarFrame
 import com.vaani.assistant.data.model.AvatarMode
 import com.vaani.assistant.data.model.AvatarPose
 import com.vaani.assistant.data.model.BackgroundStyle
+import com.vaani.assistant.data.model.BubbleStyle
 import com.vaani.assistant.data.model.CameraFraming
 import com.vaani.assistant.data.model.CharacterId
 import com.vaani.assistant.data.model.GeminiVoice
@@ -219,6 +220,13 @@ class AppPreferences(private val context: Context) {
         }
         set(value) = prefs.edit().putString(KEY_BG_STYLE, value.name).apply()
 
+    var bubbleStyle: BubbleStyle
+        get() {
+            val raw = prefs.getString(KEY_BUBBLE_STYLE, BubbleStyle.LIQUID_ORB.name)
+            return BubbleStyle.entries.firstOrNull { it.name == raw } ?: BubbleStyle.LIQUID_ORB
+        }
+        set(value) = prefs.edit().putString(KEY_BUBBLE_STYLE, value.name).apply()
+
     var characterId: CharacterId
         get() {
             val raw = prefs.getString(KEY_CHARACTER, CharacterId.BHUMIKA.name)
@@ -259,6 +267,7 @@ class AppPreferences(private val context: Context) {
         private const val KEY_FRAME = "avatar_frame"
         private const val KEY_PARTICLES = "particle_style"
         private const val KEY_BG_STYLE = "background_style"
+        private const val KEY_BUBBLE_STYLE = "bubble_style"
         private const val KEY_CHARACTER = "character_id"
         private const val KEY_CONTINUOUS_VOICE = "continuous_voice_mode"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"

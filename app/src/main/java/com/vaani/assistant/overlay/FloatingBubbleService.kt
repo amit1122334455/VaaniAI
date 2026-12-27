@@ -8,8 +8,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RadialGradient
@@ -32,6 +36,7 @@ import androidx.core.app.NotificationCompat
 import com.vaani.assistant.R
 import com.vaani.assistant.VaaniApp
 import com.vaani.assistant.data.ai.AgentOrchestrator
+import com.vaani.assistant.data.model.BubbleStyle
 import com.vaani.assistant.data.model.ChatMessage
 import com.vaani.assistant.data.model.MessageRole
 import com.vaani.assistant.data.model.PendingConfirmation
@@ -103,12 +108,19 @@ class FloatingBubbleService : Service() {
                 handleLiveUserCommand(spoken)
             }
             vm.onError = { err ->
-                val isSilence = err.contains("Sunai nahi", true) || err.contains("detect nahi", true)
-                if (liveLoopActive && isSilence && silenceMisses < 1) {
-                    silenceMisses++
+                val isHardError = err.contains("permission", true) || err.contains("not available", true)
+                if (liveLoopActive && !isHardError) {
+                    // Stay continuously active until user says "stop" / taps × / taps orb!
                     scope.launch {
-                        delay(260L)
-                        if (liveLoopActive) {
+                        delay(280L)
+                        if (liveLoopActive && activeTaskJob?.isActive != true && !vm.isSpeaking.value) {
+                            setOrbState(OrbState.LISTENING)
+                            LiveAgentOverlayController.showHud(
+                                context = this@FloatingBubbleService,
+                                mode = HudMode.LISTENING,
+                                title = "Listening…",
+                                onStop = { stopLiveSession(silent = true) }
+                            )
                             vm.startListening(app.preferences.voiceLanguage.code)
                         }
                     }
@@ -174,6 +186,10 @@ class FloatingBubbleService : Service() {
         }
         if (intent?.action == ACTION_TRIGGER_LIVE) {
             startLiveListening()
+        }
+        if (intent?.action == ACTION_REFRESH_STYLE) {
+            val app = application as VaaniApp
+            bubbleView?.setBubbleStyle(app.preferences.bubbleStyle)
         }
         return START_STICKY
     }
@@ -291,15 +307,17 @@ class FloatingBubbleService : Service() {
                     context = this@FloatingBubbleService,
                     mode = HudMode.DONE,
                     title = "Done ✓",
-                    autoHideMs = 1050L
+                    autoHideMs = if (liveLoopActive) 700L else 1100L
                 )
-                LiveAgentOverlayController.setGlowActive(this@FloatingBubbleService, false)
-                setOrbState(OrbState.IDLE)
-                if (liveLoopActive && app.preferences.continuousVoiceMode && pendingConfirm == null) {
-                    delay(420L)
+                if (liveLoopActive && pendingConfirm == null) {
+                    // Always stay active & listening for the next voice command until user stops!
+                    delay(480L)
                     if (liveLoopActive && activeTaskJob?.isActive != true) {
                         startLiveListening()
                     }
+                } else {
+                    LiveAgentOverlayController.setGlowActive(this@FloatingBubbleService, false)
+                    setOrbState(OrbState.IDLE)
                 }
                 return@launch
             }
@@ -411,7 +429,10 @@ class FloatingBubbleService : Service() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val d = resources.displayMetrics.density
         val sizePx = (62 * d).toInt()
-        val view = LiquidOrbView(this)
+        val app = application as VaaniApp
+        val view = LiquidOrbView(this).apply {
+            setBubbleStyle(app.preferences.bubbleStyle)
+        }
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -535,7 +556,12 @@ class FloatingBubbleService : Service() {
         private var phase = 0f
         private var audioLevel = 0.12f
         private var state: OrbState = OrbState.IDLE
+        private var style: BubbleStyle = BubbleStyle.LIQUID_ORB
         private var animator: ValueAnimator? = null
+        private var avatarShader: BitmapShader? = null
+        private var avatarBmp: Bitmap? = null
+        private val avatarMatrix = Matrix()
+        private val avatarPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val shellPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -584,6 +610,19 @@ class FloatingBubbleService : Service() {
             audioLevel = 0.14f + rms.coerceIn(0f, 1f) * 0.86f
         }
 
+        fun setBubbleStyle(newStyle: BubbleStyle) {
+            style = newStyle
+            if (newStyle == BubbleStyle.MINI_AVATAR && avatarBmp == null) {
+                runCatching {
+                    val decoded = BitmapFactory.decodeResource(resources, R.drawable.vaani_base)
+                    avatarBmp = decoded
+                    avatarShader = BitmapShader(decoded, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+                    avatarPaint.shader = avatarShader
+                }
+            }
+            invalidate()
+        }
+
         private fun accentForState(): Int = when (state) {
             OrbState.IDLE -> Color.parseColor("#E35644")
             OrbState.LISTENING -> Color.parseColor("#F05D4B")
@@ -602,6 +641,106 @@ class FloatingBubbleService : Service() {
             val ar = Color.red(accent)
             val ag = Color.green(accent)
             val ab = Color.blue(accent)
+
+            when (style) {
+                BubbleStyle.AURORA_RING -> {
+                    val auraR = r * 1.32f
+                    auraPaint.shader = RadialGradient(
+                        cx, cy, auraR,
+                        intArrayOf(Color.argb(if (state == OrbState.IDLE) 48 else 115, ar, ag, ab), Color.argb(0, ar, ag, ab)),
+                        floatArrayOf(0.55f, 1f), Shader.TileMode.CLAMP
+                    )
+                    canvas.drawCircle(cx, cy, auraR, auraPaint)
+                    // Translucent hollow glass ring
+                    corePaint.shader = null
+                    corePaint.color = Color.argb(65, 16, 18, 24)
+                    canvas.drawCircle(cx, cy, r * 0.86f, corePaint)
+                    ringPaint.strokeWidth = 3.2f * d
+                    arcRect.set(cx - r * 0.86f, cy - r * 0.86f, cx + r * 0.86f, cy + r * 0.86f)
+                    ringPaint.shader = SweepGradient(
+                        cx, cy,
+                        intArrayOf(accent, Color.parseColor("#FFFFFF"), accent),
+                        floatArrayOf(0f, 0.5f, 1f)
+                    )
+                    canvas.save()
+                    canvas.rotate((phase * 180f / Math.PI.toFloat()) * if (state == OrbState.IDLE) 0.5f else 2.0f, cx, cy)
+                    canvas.drawOval(arcRect, ringPaint)
+                    canvas.restore()
+                    ringPaint.shader = null
+                    // Center micro spark
+                    corePaint.color = Color.argb(230, ar, ag, ab)
+                    canvas.drawCircle(cx, cy, r * 0.16f, corePaint)
+                    return
+                }
+                BubbleStyle.STEALTH_DOT -> {
+                    val dotR = r * (if (state == OrbState.IDLE) 0.44f else 0.56f)
+                    auraPaint.shader = RadialGradient(
+                        cx, cy, dotR * 1.9f,
+                        intArrayOf(Color.argb(if (state == OrbState.IDLE) 70 else 145, ar, ag, ab), Color.argb(0, ar, ag, ab)),
+                        null, Shader.TileMode.CLAMP
+                    )
+                    canvas.drawCircle(cx, cy, dotR * 1.9f, auraPaint)
+                    shellPaint.shader = RadialGradient(
+                        cx - dotR * 0.25f, cy - dotR * 0.25f, dotR * 1.3f,
+                        intArrayOf(Color.parseColor("#2A2F3D"), Color.parseColor("#0D1017")),
+                        null, Shader.TileMode.CLAMP
+                    )
+                    canvas.drawCircle(cx, cy, dotR, shellPaint)
+                    corePaint.shader = null
+                    corePaint.color = accent
+                    canvas.drawCircle(cx, cy, dotR * 0.46f, corePaint)
+                    return
+                }
+                BubbleStyle.PRISM_PILL -> {
+                    val pillW = r * 0.72f
+                    val pillH = r * 1.66f
+                    val pr = pillW / 2f
+                    arcRect.set(cx - pillW / 2f, cy - pillH / 2f, cx + pillW / 2f, cy + pillH / 2f)
+                    shellPaint.shader = null
+                    shellPaint.color = Color.argb(232, 14, 17, 24)
+                    canvas.drawRoundRect(arcRect, pr, pr, shellPaint)
+                    ringPaint.shader = null
+                    ringPaint.strokeWidth = 1.6f * d
+                    ringPaint.color = Color.argb(if (state == OrbState.IDLE) 140 else 235, ar, ag, ab)
+                    canvas.drawRoundRect(arcRect, pr, pr, ringPaint)
+                    barPaint.strokeWidth = 2.0f * d
+                    val energyP = if (state == OrbState.LISTENING) audioLevel else if (state == OrbState.IDLE) 0.35f else 0.75f
+                    for (i in 0 until 3) {
+                        val by = cy + (i - 1) * (pillH * 0.22f)
+                        val hw = (pillW * 0.24f) * energyP * (0.7f + 0.45f * abs(sin(phase * 2.2 + i)).toFloat())
+                        canvas.drawLine(cx - hw, by, cx + hw, by, barPaint)
+                    }
+                    return
+                }
+                BubbleStyle.MINI_AVATAR -> {
+                    val auraR = r * 1.32f
+                    auraPaint.shader = RadialGradient(
+                        cx, cy, auraR,
+                        intArrayOf(Color.argb(if (state == OrbState.IDLE) 68 else 140, ar, ag, ab), Color.argb(0, ar, ag, ab)),
+                        floatArrayOf(0.45f, 1f), Shader.TileMode.CLAMP
+                    )
+                    canvas.drawCircle(cx, cy, auraR, auraPaint)
+                    val bmp = avatarBmp
+                    if (bmp != null && avatarShader != null) {
+                        val scale = (r * 1.88f) / bmp.width.coerceAtMost(bmp.height).toFloat()
+                        avatarMatrix.reset()
+                        avatarMatrix.postScale(scale, scale)
+                        avatarMatrix.postTranslate(cx - (bmp.width * scale) / 2f, cy - (bmp.height * scale) / 2f)
+                        avatarShader?.setLocalMatrix(avatarMatrix)
+                        canvas.drawCircle(cx, cy, r * 0.90f, avatarPaint)
+                    } else {
+                        shellPaint.shader = null
+                        shellPaint.color = Color.parseColor("#1D212B")
+                        canvas.drawCircle(cx, cy, r * 0.90f, shellPaint)
+                    }
+                    ringPaint.shader = null
+                    ringPaint.strokeWidth = 2.2f * d
+                    ringPaint.color = Color.argb(if (state == OrbState.IDLE) 190 else 255, ar, ag, ab)
+                    canvas.drawCircle(cx, cy, r * 0.92f, ringPaint)
+                    return
+                }
+                BubbleStyle.LIQUID_ORB -> Unit
+            }
 
             // 1. Soft breathing ambient outer aura halo
             val auraR = r * 1.38f
@@ -686,7 +825,15 @@ class FloatingBubbleService : Service() {
     companion object {
         const val ACTION_STOP = "com.vaani.assistant.STOP_BUBBLE"
         const val ACTION_TRIGGER_LIVE = "com.vaani.assistant.TRIGGER_LIVE"
+        const val ACTION_REFRESH_STYLE = "com.vaani.assistant.REFRESH_STYLE"
         private const val NOTIFICATION_ID = 4201
+
+        fun refreshStyle(context: Context) {
+            val intent = Intent(context, FloatingBubbleService::class.java).apply {
+                action = ACTION_REFRESH_STYLE
+            }
+            runCatching { context.startService(intent) }
+        }
 
         fun start(context: Context, triggerImmediately: Boolean = false) {
             val intent = Intent(context, FloatingBubbleService::class.java).apply {

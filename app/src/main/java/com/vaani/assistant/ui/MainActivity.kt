@@ -384,6 +384,7 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         onSelectFrame = vm::selectAvatarFrame,
                         onSelectParticles = vm::selectParticleStyle,
                         onSelectBackground = vm::selectBackgroundStyle,
+                        onSelectBubbleStyle = vm::selectBubbleStyle,
                         onSelectCharacter = vm::selectCharacter,
                         onContinuousModeChange = vm::updateContinuousVoiceMode,
                         onSarvamKeyChange = vm::updateSarvamKey,

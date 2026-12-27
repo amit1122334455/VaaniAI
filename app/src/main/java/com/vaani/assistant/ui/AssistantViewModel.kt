@@ -14,6 +14,7 @@ import com.vaani.assistant.data.model.AvatarFrame
 import com.vaani.assistant.data.model.AvatarMode
 import com.vaani.assistant.data.model.AvatarPose
 import com.vaani.assistant.data.model.BackgroundStyle
+import com.vaani.assistant.data.model.BubbleStyle
 import com.vaani.assistant.data.model.CameraFraming
 import com.vaani.assistant.data.model.CharacterId
 import com.vaani.assistant.data.model.ChatMessage
@@ -68,6 +69,7 @@ data class SettingsUiState(
     val avatarFrame: AvatarFrame = AvatarFrame.CIRCLE,
     val particleStyle: ParticleStyle = ParticleStyle.AUTO,
     val backgroundStyle: BackgroundStyle = BackgroundStyle.GLOW,
+    val bubbleStyle: BubbleStyle = BubbleStyle.LIQUID_ORB,
     val characterId: CharacterId = CharacterId.BHUMIKA,
     val continuousVoiceMode: Boolean = true,
     val onboardingDone: Boolean = false
@@ -130,12 +132,12 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
         voiceManager.onError = { err ->
-            val isSilence = err.contains("Sunai nahi", true) || err.contains("detect nahi", true)
-            if (continuousSessionActive && isSilence && consecutiveVoiceMisses < 1) {
-                consecutiveVoiceMisses++
+            val isHardError = err.contains("permission", true) || err.contains("not available", true)
+            if (continuousSessionActive && !isHardError) {
                 viewModelScope.launch {
-                    delay(350L)
-                    if (continuousSessionActive && _voicePhase.value == VoicePhase.IDLE) {
+                    delay(320L)
+                    if (continuousSessionActive && !_isThinking.value && !voiceManager.isSpeaking.value) {
+                        _currentEmotion.value = AvatarEmotion.LISTENING
                         voiceManager.startListening(prefs.voiceLanguage.code)
                     }
                 }
@@ -668,6 +670,14 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _settings.value = readSettings()
     }
 
+    fun selectBubbleStyle(style: BubbleStyle) {
+        prefs.bubbleStyle = style
+        if (prefs.bubbleEnabled) {
+            FloatingBubbleService.refreshStyle(app)
+        }
+        _settings.value = readSettings()
+    }
+
     fun selectCharacter(character: CharacterId) {
         prefs.characterId = character
         prefs.assistantName = character.displayName
@@ -723,6 +733,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             avatarFrame = prefs.avatarFrame,
             particleStyle = prefs.particleStyle,
             backgroundStyle = prefs.backgroundStyle,
+            bubbleStyle = prefs.bubbleStyle,
             characterId = prefs.characterId,
             continuousVoiceMode = prefs.continuousVoiceMode,
             onboardingDone = prefs.onboardingDone

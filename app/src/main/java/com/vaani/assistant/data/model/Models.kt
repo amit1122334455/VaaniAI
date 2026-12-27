@@ -111,6 +111,14 @@ enum class BackgroundStyle(val label: String) {
     VELVET("Velvet Fade")
 }
 
+enum class BubbleStyle(val label: String) {
+    LIQUID_ORB("Liquid Orb"),
+    AURORA_RING("Aurora Ring"),
+    STEALTH_DOT("Stealth Dot"),
+    PRISM_PILL("Prism Pill"),
+    MINI_AVATAR("Mini Avatar")
+}
+
 enum class CharacterId(
     val displayName: String,
     val subtitle: String,

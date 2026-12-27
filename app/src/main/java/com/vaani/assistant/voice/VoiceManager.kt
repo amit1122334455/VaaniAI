@@ -50,8 +50,11 @@ class VoiceManager(
     private fun duckMediaForMic() {
         if (duckedForListening) return
         runCatching {
+            // ONLY touch audio focus & stream volume when music is actually playing!
+            // Using AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK avoids killing SpeechRecognizer on Nothing OS / Android 12+.
+            if (!audioManager.isMusicActive) return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                     .setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -64,17 +67,14 @@ class VoiceManager(
                 focusRequest = req
             } else {
                 @Suppress("DEPRECATION")
-                audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                audioManager.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             }
-            // Extra reliability: if YouTube/Spotify is still blasting, temporarily lower music stream to ~12%
-            if (audioManager.isMusicActive) {
-                val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-                val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                val target = (max * 0.12f).toInt().coerceAtLeast(1)
-                if (current > target) {
-                    savedMusicVol = current
-                    audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
-                }
+            val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+            val target = (max * 0.18f).toInt().coerceAtLeast(1)
+            if (current > target) {
+                savedMusicVol = current
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
             }
             duckedForListening = true
         }
@@ -100,6 +100,11 @@ class VoiceManager(
         duckedForListening = false
     }
 
+    private fun resetRecognizer() {
+        runCatching { recognizer?.destroy() }
+        recognizer = null
+    }
+
     fun startListening(languageCode: String) {
         currentLanguageCode = languageCode
         stopSpeaking()
@@ -120,13 +125,15 @@ class VoiceManager(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageCode)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 1200L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
         }
         _partialText.value = ""
         _rmsLevel.value = 0f
         _isListening.value = true
         runCatching { recognizer?.startListening(intent) }.onFailure {
+            resetRecognizer()
             _isListening.value = false
             restoreMediaAfterMic()
             onError?.invoke("Could not start mic: ${it.message}")
@@ -185,13 +192,21 @@ class VoiceManager(
             _rmsLevel.value = 0f
             _partialText.value = ""
             restoreMediaAfterMic()
+            // Recreate recognizer cleanly after busy/audio/client errors so next listen succeeds!
+            if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ||
+                error == SpeechRecognizer.ERROR_AUDIO ||
+                error == SpeechRecognizer.ERROR_CLIENT
+            ) {
+                resetRecognizer()
+            }
             val msg = when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH -> "Sunai nahi diya — phir se bolo."
                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Awaaz detect nahi hui."
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Sunai nahi diya — mic busy tha."
                 SpeechRecognizer.ERROR_AUDIO -> "Microphone audio error."
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Voice network error."
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission chahiye."
-                else -> "Voice error ($error)."
+                else -> "Sunai nahi diya — phir se bolo."
             }
             if (error != SpeechRecognizer.ERROR_CLIENT) {
                 onError?.invoke(msg)

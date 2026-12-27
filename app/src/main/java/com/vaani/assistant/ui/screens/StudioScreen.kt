@@ -71,6 +71,7 @@ import com.vaani.assistant.data.model.AvatarFrame
 import com.vaani.assistant.data.model.AvatarMode
 import com.vaani.assistant.data.model.AvatarPose
 import com.vaani.assistant.data.model.BackgroundStyle
+import com.vaani.assistant.data.model.BubbleStyle
 import com.vaani.assistant.data.model.CameraFraming
 import com.vaani.assistant.data.model.CharacterId
 import com.vaani.assistant.data.model.ElevenVoicePreset
@@ -128,6 +129,7 @@ fun StudioScreen(
     onSelectFrame: (AvatarFrame) -> Unit = {},
     onSelectParticles: (ParticleStyle) -> Unit = {},
     onSelectBackground: (BackgroundStyle) -> Unit = {},
+    onSelectBubbleStyle: (BubbleStyle) -> Unit = {},
     onSelectCharacter: (CharacterId) -> Unit = {},
     onContinuousModeChange: (Boolean) -> Unit = {},
     onSarvamKeyChange: (String) -> Unit = {},
@@ -300,6 +302,7 @@ fun StudioScreen(
                             state = state,
                             onSelectTheme = onSelectTheme,
                             onSelectBackground = onSelectBackground,
+                            onSelectBubbleStyle = onSelectBubbleStyle,
                             onSelectCharacter = onSelectCharacter,
                             onSelectAvatarMode = onSelectAvatarMode,
                             onPickVrmFile = onPickVrmFile,
@@ -372,6 +375,7 @@ private fun StudioLookTab(
     state: SettingsUiState,
     onSelectTheme: (AppThemeId) -> Unit,
     onSelectBackground: (BackgroundStyle) -> Unit,
+    onSelectBubbleStyle: (BubbleStyle) -> Unit,
     onSelectCharacter: (CharacterId) -> Unit,
     onSelectAvatarMode: (AvatarMode) -> Unit,
     onPickVrmFile: () -> Unit,
@@ -528,6 +532,9 @@ private fun StudioLookTab(
             }
             ChipSection("Ambient Backdrop", BackgroundStyle.entries.map { it.label }, BackgroundStyle.entries.indexOf(state.backgroundStyle)) {
                 onSelectBackground(BackgroundStyle.entries[it])
+            }
+            ChipSection("Floating Bubble Style", BubbleStyle.entries.map { it.label }, BubbleStyle.entries.indexOf(state.bubbleStyle)) {
+                onSelectBubbleStyle(BubbleStyle.entries[it])
             }
         }
     }
