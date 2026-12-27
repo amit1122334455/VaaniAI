@@ -63,23 +63,23 @@ object OfflineCommandRouter {
             return OfflineMatch(res.message, listOf(res.toActionRecord()))
         }
 
-        // Media controls
+        // Media controls (instant <40ms even while music is playing!)
         when {
-            low in setOf("pause", "stop music", "gaana roko", "pause music", "song pause", "रोको") -> {
+            low.containsAny("pause", "stop music", "music band", "gaana band", "gana band", "gaana roko", "gana roko", "video band", "video roko", "youtube band", "song stop", "song pause", "रोको", "बंद करो गाना", "गाना बंद", "म्यूजिक बंद") -> {
                 val res = executor.execute("media_control", JSONObject().put("action", "pause"))
-                return OfflineMatch("Music pause kar diya.", listOf(res.toActionRecord()))
+                return OfflineMatch("Paused.", listOf(res.toActionRecord()))
             }
-            low in setOf("play", "resume", "resume music", "gaana chalao", "play music") -> {
+            low in setOf("play", "resume", "resume music", "gaana chalao", "gana chalao", "play music", "chalu karo gaana") -> {
                 val res = executor.execute("media_control", JSONObject().put("action", "play"))
-                return OfflineMatch("Music resume kar diya.", listOf(res.toActionRecord()))
+                return OfflineMatch("Playing.", listOf(res.toActionRecord()))
             }
-            low.containsAny("next song", "agla gaana", "skip song", "next track") -> {
+            low.containsAny("next song", "agla gaana", "agla gana", "skip song", "next track", "next video") -> {
                 val res = executor.execute("media_control", JSONObject().put("action", "next"))
-                return OfflineMatch("Agla gaana play kar diya.", listOf(res.toActionRecord()))
+                return OfflineMatch("Next.", listOf(res.toActionRecord()))
             }
-            low.containsAny("previous song", "pichhla gaana", "last song", "previous track") -> {
+            low.containsAny("previous song", "pichhla gaana", "pichla gana", "last song", "previous track") -> {
                 val res = executor.execute("media_control", JSONObject().put("action", "previous"))
-                return OfflineMatch("Pichhla gaana play kar diya.", listOf(res.toActionRecord()))
+                return OfflineMatch("Previous.", listOf(res.toActionRecord()))
             }
         }
 

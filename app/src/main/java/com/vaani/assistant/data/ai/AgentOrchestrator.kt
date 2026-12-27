@@ -15,6 +15,7 @@ import com.vaani.assistant.tools.ToolRegistry
 import com.vaani.assistant.voice.EmotionParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -42,9 +43,10 @@ class AgentOrchestrator(
     private val toolExecutor: PhoneToolExecutor
 ) {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(5, 3, TimeUnit.MINUTES))
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -52,28 +54,31 @@ class AgentOrchestrator(
     suspend fun processMessage(
         userText: String,
         history: List<ChatMessage>,
-        onStepUpdate: ((String) -> Unit)? = null
+        onStepUpdate: ((String) -> Unit)? = null,
+        quietMode: Boolean = false
     ): AgentResponse = withContext(Dispatchers.IO) {
         val cleanInput = userText.trim()
         if (cleanInput.isEmpty()) {
             return@withContext AgentResponse("Boliye, main sun raha hoon.")
         }
 
-        // If no API key is configured, try local offline router first.
+        // Fast-path: instant (<50ms) execution for obvious phone commands even when online!
+        val fastMatch = OfflineCommandRouter.tryHandle(cleanInput, toolExecutor)
+        if (fastMatch != null) {
+            return@withContext AgentResponse(
+                reply = if (quietMode) "Done" else fastMatch.reply,
+                actions = fastMatch.actions,
+                emotion = AvatarEmotion.HAPPY,
+                isOffline = false
+            )
+        }
+
+        // If no API key is configured, return helpful setup note.
         if (!preferences.hasActiveApiKey) {
-            val offline = OfflineCommandRouter.tryHandle(cleanInput, toolExecutor)
-            return@withContext if (offline != null) {
-                AgentResponse(
-                    reply = offline.reply,
-                    actions = offline.actions,
-                    isOffline = true
-                )
-            } else {
-                AgentResponse(
-                    reply = "API key abhi set nahi hai. Basic offline commands (flashlight, battery, volume, alarm, timer, open app, math, note) abhi bhi chalenge! Full AI brain ke liye Settings mein Gemini / Groq / OpenRouter key add karo.",
-                    isOffline = true
-                )
-            }
+            return@withContext AgentResponse(
+                reply = "API key abhi set nahi hai. Basic offline commands (flashlight, battery, volume, alarm, timer, open app, math, note) abhi bhi chalenge! Full AI brain ke liye Settings mein Gemini / Groq / OpenRouter key add karo.",
+                isOffline = true
+            )
         }
 
         val provider = preferences.provider
@@ -82,8 +87,8 @@ class AgentOrchestrator(
 
         val result = try {
             when (provider) {
-                AiProvider.GEMINI -> runGeminiLoop(cleanInput, history, apiKey, model, onStepUpdate)
-                AiProvider.GROQ, AiProvider.OPENROUTER -> runOpenAiLoop(provider, cleanInput, history, apiKey, model, onStepUpdate)
+                AiProvider.GEMINI -> runGeminiLoop(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
+                AiProvider.GROQ, AiProvider.OPENROUTER -> runOpenAiLoop(provider, cleanInput, history, apiKey, model, onStepUpdate, quietMode)
             }
         } catch (e: IOException) {
             // Network down → graceful offline fallback
@@ -114,7 +119,7 @@ class AgentOrchestrator(
         return@withContext result.copy(reply = parsed.cleanText, emotion = parsed.emotion)
     }
 
-    private fun buildSystemPrompt(): String {
+    private fun buildSystemPrompt(quietMode: Boolean = false): String {
         val now = SimpleDateFormat("EEEE, dd MMM yyyy hh:mm a", Locale.getDefault()).format(Date())
         val assistantName = preferences.assistantName
         val userName = preferences.userName
@@ -147,12 +152,16 @@ Personality & Human Vibe:
             "Start your final reply with one mood tag: [happy] [curious] [calm] [sad] [surprised]."
         }
 
+        val quietBlock = if (quietMode) {
+            "\n\nLIVE OVERLAY QUIET MODE:\n- When you perform phone/app/website actions, DO NOT narrate or recap the steps you took. Reply with just 1-3 words (e.g. 'Done', 'Kar diya', 'Ho gaya')!\n- Speak warmly & naturally ONLY when the user is casually chatting or asking a question."
+        } else ""
+
         return """
 You are $assistantName, a real, hands-free Android phone voice companion with a cute 3D animated avatar.
 Current local date & time: $now.
 $userLine
 
-$personalityBlock
+$personalityBlock$quietBlock
 
 Rules:
 - $langHint
@@ -185,10 +194,11 @@ Rules:
         history: List<ChatMessage>,
         apiKey: String,
         model: String,
-        onStepUpdate: ((String) -> Unit)? = null
+        onStepUpdate: ((String) -> Unit)? = null,
+        quietMode: Boolean = false
     ): AgentResponse {
         val contents = JSONArray()
-        for (msg in history.takeLast(12)) {
+        for (msg in history.takeLast(if (quietMode) 6 else 10)) {
             if (msg.isError || msg.text.isBlank()) continue
             contents.put(
                 JSONObject()
@@ -204,7 +214,7 @@ Rules:
 
         val actions = mutableListOf<ToolActionRecord>()
         val toolsArray = ToolRegistry.toGeminiToolsArray()
-        val systemPrompt = buildSystemPrompt()
+        val systemPrompt = buildSystemPrompt(quietMode)
         val endpoint = "${AiProvider.GEMINI.baseUrl}/models/$model:generateContent"
         val authHeaders = mapOf("x-goog-api-key" to apiKey)
 
@@ -218,7 +228,7 @@ Rules:
                 .put("tools", toolsArray)
                 .put(
                     "generationConfig",
-                    JSONObject().put("temperature", 0.5).put("maxOutputTokens", 512)
+                    JSONObject().put("temperature", if (quietMode) 0.35 else 0.5).put("maxOutputTokens", if (quietMode) 256 else 450)
                 )
 
             val responseJson = postJson(endpoint, bodyJson, authHeaders)
@@ -323,11 +333,12 @@ Rules:
         history: List<ChatMessage>,
         apiKey: String,
         model: String,
-        onStepUpdate: ((String) -> Unit)? = null
+        onStepUpdate: ((String) -> Unit)? = null,
+        quietMode: Boolean = false
     ): AgentResponse {
         val messages = JSONArray()
-        messages.put(JSONObject().put("role", "system").put("content", buildSystemPrompt()))
-        for (msg in history.takeLast(12)) {
+        messages.put(JSONObject().put("role", "system").put("content", buildSystemPrompt(quietMode)))
+        for (msg in history.takeLast(if (quietMode) 6 else 10)) {
             if (msg.isError || msg.text.isBlank()) continue
             messages.put(
                 JSONObject()

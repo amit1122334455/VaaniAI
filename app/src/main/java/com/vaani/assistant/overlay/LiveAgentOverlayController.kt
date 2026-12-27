@@ -39,13 +39,10 @@ enum class HudMode {
 }
 
 /**
- * Live Screen Agent visual overlay controller (v5.0).
- * Draws three lightweight GPU-accelerated overlays directly over any app:
- *   1. Active pulsing edge glow frame (shows Bhumika is driving live)
- *   2. Exact tap ripple ring, glowing cursor dot & swipe trail line
- *   3. Compact floating Live Mini-HUD capsule with step text, Stop & inline Confirm
- *
- * All indicator/glow layers are FLAG_NOT_TOUCHABLE so real taps pass straight through.
+ * Dynamic Island–style Live Screen Agent Overlay Controller (v7.0).
+ *   1. Ultra-slim floating pill capsule (never blocks app headers, zero clipped dots!)
+ *   2. Delicate 2dp pulsing edge glow while Bhumika drives live
+ *   3. Exact tap ripple ring, cursor dot & animated swipe trail line
  */
 object LiveAgentOverlayController {
 
@@ -54,12 +51,11 @@ object LiveAgentOverlayController {
     private var indicatorView: ActionIndicatorView? = null
     private var hudContainer: LinearLayout? = null
     private var hudDot: View? = null
-    private var hudTitle: TextView? = null
-    private var hudSubtitle: TextView? = null
-    private var hudActionsRow: LinearLayout? = null
+    private var hudLabel: TextView? = null
+    private var hudStopBtn: TextView? = null
+    private var hudConfirmRow: LinearLayout? = null
     private var hudConfirmBtn: TextView? = null
     private var hudCancelBtn: TextView? = null
-    private var hudStopBtn: TextView? = null
     private var currentHideRunnable: Runnable? = null
 
     private fun overlayType(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -77,7 +73,7 @@ object LiveAgentOverlayController {
     private fun dp(context: Context, value: Float): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics).toInt()
 
-    // ─── Active Screen Glow Border ──────────────────────────────────────
+    // ─── Delicate 2dp Edge Glow Border ──────────────────────────────────
 
     fun setGlowActive(context: Context, active: Boolean) {
         mainHandler.post {
@@ -119,7 +115,7 @@ object LiveAgentOverlayController {
         mainHandler.post {
             val appCtx = context.applicationContext
             if (!Settings.canDrawOverlays(appCtx)) return@post
-            ensureIndicatorView(appCtx)?.triggerTap(x, y, label.take(26), doubleTap, accentColorInt())
+            ensureIndicatorView(appCtx)?.triggerTap(x, y, label.take(20), doubleTap, accentColorInt())
         }
     }
 
@@ -127,7 +123,7 @@ object LiveAgentOverlayController {
         mainHandler.post {
             val appCtx = context.applicationContext
             if (!Settings.canDrawOverlays(appCtx)) return@post
-            ensureIndicatorView(appCtx)?.triggerSwipe(sx, sy, ex, ey, label.take(24), accentColorInt())
+            ensureIndicatorView(appCtx)?.triggerSwipe(sx, sy, ex, ey, label.take(18), accentColorInt())
         }
     }
 
@@ -152,7 +148,7 @@ object LiveAgentOverlayController {
         }.getOrNull()
     }
 
-    // ─── Floating Live Mini-HUD Capsule ─────────────────────────────────
+    // ─── Ultra-Slim Dynamic Island Floating Pill ────────────────────────
 
     fun showHud(
         context: Context,
@@ -170,7 +166,7 @@ object LiveAgentOverlayController {
             currentHideRunnable?.let { mainHandler.removeCallbacks(it) }
             currentHideRunnable = null
 
-            val container = hudContainer ?: createHud(appCtx).also { hudContainer = it }
+            val container = hudContainer ?: createIslandPill(appCtx).also { hudContainer = it }
             val isLight = VaaniColors.activeTheme.isLight
             val dotColor = when (mode) {
                 HudMode.LISTENING -> accentColorInt()
@@ -182,36 +178,37 @@ object LiveAgentOverlayController {
                 HudMode.DONE -> Color.parseColor("#1F9D5C")
             }
 
-            // Refresh card surface to match current Light/Dark Studio theme
-            val cardBg = GradientDrawable().apply {
+            // Sleek dark obsidian pill always looks flagship & crisp over ANY light/dark app!
+            val bgColor = if (isLight) Color.parseColor("#EB141518") else Color.parseColor("#EB111318")
+            container.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(appCtx, 22f).toFloat()
-                setColor(if (isLight) Color.parseColor("#F5FFFFFF") else Color.parseColor("#EE14171E"))
-                setStroke(
-                    dp(appCtx, 1f).coerceAtLeast(1),
-                    if (isLight) Color.parseColor("#1A161513") else Color.parseColor("#28FFFFFF")
-                )
+                setColor(bgColor)
+                setStroke(dp(appCtx, 0.9f).coerceAtLeast(1), Color.parseColor("#2EFFFFFF"))
             }
-            container.background = cardBg
 
             (hudDot?.background as? GradientDrawable)?.setColor(dotColor)
-            hudTitle?.apply {
-                text = title
-                setTextColor(if (isLight) Color.parseColor("#161513") else Color.parseColor("#F3F2EE"))
+
+            // Always single crisp compact line inside the Dynamic Island pill
+            val compactText = when {
+                mode == HudMode.CONFIRM -> title.take(36)
+                subtitle.isNotBlank() && mode == HudMode.LISTENING -> subtitle.take(28)
+                subtitle.isNotBlank() && (mode == HudMode.ACTING || mode == HudMode.ERROR) -> subtitle.take(28)
+                else -> title.take(26)
             }
-            hudSubtitle?.apply {
-                text = subtitle
-                visibility = if (subtitle.isBlank()) View.GONE else View.VISIBLE
-                setTextColor(if (isLight) Color.parseColor("#66625B") else Color.parseColor("#9EA2AE"))
+            hudLabel?.apply {
+                text = compactText
+                setTextColor(Color.parseColor("#F5F4F0"))
+                maxWidth = (appCtx.resources.displayMetrics.widthPixels * 0.56f).toInt()
             }
 
             if (mode == HudMode.CONFIRM && onConfirm != null) {
                 hudStopBtn?.visibility = View.GONE
-                hudActionsRow?.visibility = View.VISIBLE
+                hudConfirmRow?.visibility = View.VISIBLE
                 hudConfirmBtn?.setOnClickListener { onConfirm.invoke() }
                 hudCancelBtn?.setOnClickListener { onCancel?.invoke() }
             } else {
-                hudActionsRow?.visibility = View.GONE
+                hudConfirmRow?.visibility = View.GONE
                 hudStopBtn?.visibility = if (onStop != null && mode != HudMode.DONE && mode != HudMode.ERROR) View.VISIBLE else View.GONE
                 hudStopBtn?.setOnClickListener { onStop?.invoke() }
             }
@@ -220,7 +217,7 @@ object LiveAgentOverlayController {
                 runCatching {
                     val wm = appCtx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
                     val params = WindowManager.LayoutParams(
-                        appCtx.resources.displayMetrics.widthPixels - dp(appCtx, 28f),
+                        WindowManager.LayoutParams.WRAP_CONTENT,
                         WindowManager.LayoutParams.WRAP_CONTENT,
                         overlayType(),
                         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -228,9 +225,19 @@ object LiveAgentOverlayController {
                         PixelFormat.TRANSLUCENT
                     ).apply {
                         gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                        y = dp(appCtx, 42f)
+                        y = dp(appCtx, 10f)
                     }
+                    container.alpha = 0f
+                    container.scaleX = 0.88f
+                    container.scaleY = 0.88f
                     wm.addView(container, params)
+                    container.animate()
+                        .alpha(1f)
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(180L)
+                        .setInterpolator(DecelerateInterpolator())
+                        .start()
                 }
             }
 
@@ -242,15 +249,13 @@ object LiveAgentOverlayController {
         }
     }
 
-    /** Lightweight text-only step update (safe to call from AccessibilityService). */
+    /** Lightweight single-line step update directly inside the Dynamic Island pill. */
     fun updateStep(context: Context, stepText: String) {
         mainHandler.post {
-            val subtitle = hudSubtitle ?: return@post
+            val label = hudLabel ?: return@post
             if (hudContainer?.parent == null) return@post
-            subtitle.text = stepText
-            subtitle.visibility = View.VISIBLE
-            (hudDot?.background as? GradientDrawable)?.setColor(Color.parseColor("#2F6FED"))
-            hudTitle?.text = "Acting live…"
+            label.text = stepText.take(26)
+            (hudDot?.background as? GradientDrawable)?.setColor(Color.parseColor("#4B8BFF"))
         }
     }
 
@@ -258,21 +263,28 @@ object LiveAgentOverlayController {
         mainHandler.post {
             currentHideRunnable?.let { mainHandler.removeCallbacks(it) }
             currentHideRunnable = null
-            hudContainer?.let { v ->
-                if (v.parent != null) {
-                    runCatching {
-                        (context.applicationContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v)
-                    }
-                }
-            }
+            val v = hudContainer ?: return@post
             hudContainer = null
             hudDot = null
-            hudTitle = null
-            hudSubtitle = null
-            hudActionsRow = null
+            hudLabel = null
+            hudStopBtn = null
+            hudConfirmRow = null
             hudConfirmBtn = null
             hudCancelBtn = null
-            hudStopBtn = null
+            if (v.parent != null) {
+                val appCtx = context.applicationContext
+                v.animate()
+                    .alpha(0f)
+                    .scaleX(0.90f)
+                    .scaleY(0.90f)
+                    .setDuration(140L)
+                    .withEndAction {
+                        runCatching {
+                            (appCtx.getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(v)
+                        }
+                    }
+                    .start()
+            }
         }
     }
 
@@ -289,109 +301,100 @@ object LiveAgentOverlayController {
         }
     }
 
-    private fun createHud(ctx: Context): LinearLayout {
+    private fun createIslandPill(ctx: Context): LinearLayout {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            elevation = dp(ctx, 14f).toFloat()
-            setPadding(dp(ctx, 14f), dp(ctx, 11f), dp(ctx, 12f), dp(ctx, 11f))
+            elevation = dp(ctx, 12f).toFloat()
+            setPadding(dp(ctx, 12f), dp(ctx, 6f), dp(ctx, 7f), dp(ctx, 6f))
+            gravity = Gravity.CENTER_VERTICAL
         }
 
-        val topRow = LinearLayout(ctx).apply {
+        val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
+        // Clean centered circular status dot (never clipped!)
         val dot = View(ctx).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(accentColorInt())
             }
         }
-        topRow.addView(dot, LinearLayout.LayoutParams(dp(ctx, 10f), dp(ctx, 10f)).apply {
-            marginEnd = dp(ctx, 10f)
+        row.addView(dot, LinearLayout.LayoutParams(dp(ctx, 8f), dp(ctx, 8f)).apply {
+            marginEnd = dp(ctx, 8f)
         })
         hudDot = dot
 
-        val textCol = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        val titleView = TextView(ctx).apply {
-            textSize = 13.5f
+        val label = TextView(ctx).apply {
+            textSize = 12f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            setTextColor(Color.parseColor("#F5F4F0"))
+            includeFontPadding = false
         }
-        val subView = TextView(ctx).apply {
-            textSize = 12f
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        textCol.addView(titleView)
-        textCol.addView(subView)
-        topRow.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        hudTitle = titleView
-        hudSubtitle = subView
+        row.addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        hudLabel = label
 
+        // Tiny crisp circular × stop icon
         val stopBtn = TextView(ctx).apply {
-            text = "Stop"
-            textSize = 11.5f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(dp(ctx, 12f), dp(ctx, 6f), dp(ctx, 12f), dp(ctx, 6f))
+            text = "×"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            setTextColor(Color.parseColor("#F5F4F0"))
             background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(ctx, 14f).toFloat()
-                setColor(Color.parseColor("#E05A47"))
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#33FFFFFF"))
             }
         }
-        topRow.addView(stopBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = dp(ctx, 8f)
+        row.addView(stopBtn, LinearLayout.LayoutParams(dp(ctx, 21f), dp(ctx, 21f)).apply {
+            marginStart = dp(ctx, 9f)
         })
         hudStopBtn = stopBtn
-        root.addView(topRow)
+        root.addView(row)
 
-        // Inline Confirm / Cancel row (never leaves WhatsApp/Instagram!)
-        val actionsRow = LinearLayout(ctx).apply {
+        // Compact inline Confirm / Cancel pills (only for sensitive actions!)
+        val confirmRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             visibility = View.GONE
-            setPadding(0, dp(ctx, 10f), 0, 2)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(ctx, 6f), dp(ctx, 5f), dp(ctx, 1f))
         }
         val cancelBtn = TextView(ctx).apply {
             text = "Cancel"
-            textSize = 12f
+            textSize = 11f
             gravity = Gravity.CENTER
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(Color.parseColor("#66625B"))
-            setPadding(0, dp(ctx, 8f), 0, dp(ctx, 8f))
+            setTextColor(Color.parseColor("#D4D4D8"))
+            setPadding(dp(ctx, 12f), dp(ctx, 4f), dp(ctx, 12f), dp(ctx, 4f))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(ctx, 12f).toFloat()
-                setColor(Color.parseColor("#20888888"))
+                setColor(Color.parseColor("#2AFFFFFF"))
             }
         }
         val confirmBtn = TextView(ctx).apply {
-            text = "Confirm"
-            textSize = 12f
+            text = "Send"
+            textSize = 11f
             gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(Color.WHITE)
-            setPadding(0, dp(ctx, 8f), 0, dp(ctx, 8f))
+            setPadding(dp(ctx, 14f), dp(ctx, 4f), dp(ctx, 14f), dp(ctx, 4f))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(ctx, 12f).toFloat()
                 setColor(accentColorInt())
             }
         }
-        actionsRow.addView(cancelBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+        confirmRow.addView(cancelBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
             marginEnd = dp(ctx, 6f)
         })
-        actionsRow.addView(confirmBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-            marginStart = dp(ctx, 6f)
-        })
+        confirmRow.addView(confirmBtn)
         hudCancelBtn = cancelBtn
         hudConfirmBtn = confirmBtn
-        hudActionsRow = actionsRow
-        root.addView(actionsRow)
+        hudConfirmRow = confirmRow
+        root.addView(confirmRow)
 
         return root
     }
@@ -399,21 +402,17 @@ object LiveAgentOverlayController {
     // ─── Custom GPU Canvas Views ────────────────────────────────────────
 
     private class ScreenGlowView(context: Context, private val accent: Int) : View(context) {
-        private var pulseAlpha = 0.55f
+        private var pulseAlpha = 0.50f
         private var animator: ValueAnimator? = null
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-        }
-        private val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-        }
+        private val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val rect = RectF()
         private val d = context.resources.displayMetrics.density
 
         fun startPulse() {
             animator?.cancel()
-            animator = ValueAnimator.ofFloat(0.28f, 0.85f).apply {
-                duration = 1150L
+            animator = ValueAnimator.ofFloat(0.22f, 0.72f).apply {
+                duration = 1200L
                 repeatCount = ValueAnimator.INFINITE
                 repeatMode = ValueAnimator.REVERSE
                 interpolator = LinearInterpolator()
@@ -431,22 +430,24 @@ object LiveAgentOverlayController {
         }
 
         override fun onDraw(canvas: Canvas) {
-            val strokeInner = 3.5f * d
-            val strokeOuter = 11f * d
-            val radius = 34f * d
             val r = Color.red(accent)
             val g = Color.green(accent)
             val b = Color.blue(accent)
+            val radius = 36f * d
 
-            outerPaint.strokeWidth = strokeOuter
-            outerPaint.color = Color.argb((pulseAlpha * 52).toInt(), r, g, b)
-            rect.set(strokeOuter / 2f, strokeOuter / 2f, width - strokeOuter / 2f, height - strokeOuter / 2f)
-            canvas.drawRoundRect(rect, radius, radius, outerPaint)
+            // Delicate outer aura (no chunky red border!)
+            val haloW = 6f * d
+            haloPaint.strokeWidth = haloW
+            haloPaint.color = Color.argb((pulseAlpha * 38).toInt(), r, g, b)
+            rect.set(haloW / 2f, haloW / 2f, width - haloW / 2f, height - haloW / 2f)
+            canvas.drawRoundRect(rect, radius, radius, haloPaint)
 
-            paint.strokeWidth = strokeInner
-            paint.color = Color.argb((pulseAlpha * 185).toInt(), r, g, b)
-            rect.set(strokeInner / 2f, strokeInner / 2f, width - strokeInner / 2f, height - strokeInner / 2f)
-            canvas.drawRoundRect(rect, radius, radius, paint)
+            // Razor-thin 2dp edge ring
+            val innerW = 2f * d
+            innerPaint.strokeWidth = innerW
+            innerPaint.color = Color.argb((pulseAlpha * 170).toInt(), r, g, b)
+            rect.set(innerW / 2f, innerW / 2f, width - innerW / 2f, height - innerW / 2f)
+            canvas.drawRoundRect(rect, radius, radius, innerPaint)
         }
     }
 
@@ -468,7 +469,7 @@ object LiveAgentOverlayController {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 11.5f * d
+            textSize = 10.5f * d
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             textAlign = Paint.Align.CENTER
         }
@@ -479,7 +480,7 @@ object LiveAgentOverlayController {
             val effect = TapEffect(x, y, label, doubleTap, color)
             taps.add(effect)
             ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = if (doubleTap) 720L else 580L
+                duration = if (doubleTap) 620L else 480L
                 interpolator = DecelerateInterpolator()
                 addUpdateListener {
                     effect.progress = it.animatedValue as Float
@@ -499,7 +500,7 @@ object LiveAgentOverlayController {
             val effect = SwipeEffect(sx, sy, ex, ey, label, color)
             swipes.add(effect)
             ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 560L
+                duration = 460L
                 interpolator = DecelerateInterpolator()
                 addUpdateListener {
                     effect.progress = it.animatedValue as Float
@@ -523,29 +524,27 @@ object LiveAgentOverlayController {
                 val g = Color.green(t.color)
                 val b = Color.blue(t.color)
 
-                // Expanding outer ring
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = (3f - 1.5f * p) * d
-                paint.color = Color.argb((fade * 235).toInt(), r, g, b)
-                canvas.drawCircle(t.x, t.y, (12f + 42f * p) * d, paint)
+                paint.strokeWidth = (2.6f - 1.4f * p) * d
+                paint.color = Color.argb((fade * 230).toInt(), r, g, b)
+                canvas.drawCircle(t.x, t.y, (10f + 36f * p) * d, paint)
 
                 if (t.doubleTap) {
                     val p2 = ((p - 0.22f) / 0.78f).coerceIn(0f, 1f)
                     if (p2 > 0f) {
-                        paint.color = Color.argb(((1f - p2) * 210).toInt(), r, g, b)
-                        canvas.drawCircle(t.x, t.y, (10f + 36f * p2) * d, paint)
+                        paint.color = Color.argb(((1f - p2) * 200).toInt(), r, g, b)
+                        canvas.drawCircle(t.x, t.y, (8f + 30f * p2) * d, paint)
                     }
                 }
 
-                // Soft glowing center cursor fill
                 paint.style = Paint.Style.FILL
-                paint.color = Color.argb((fade * 95).toInt(), r, g, b)
-                canvas.drawCircle(t.x, t.y, (14f - 4f * p) * d, paint)
+                paint.color = Color.argb((fade * 85).toInt(), r, g, b)
+                canvas.drawCircle(t.x, t.y, (12f - 3f * p) * d, paint)
                 paint.color = Color.argb((fade * 245).toInt(), 255, 255, 255)
-                canvas.drawCircle(t.x, t.y, 4.5f * d, paint)
+                canvas.drawCircle(t.x, t.y, 4f * d, paint)
 
                 if (t.label.isNotBlank()) {
-                    drawLabelPill(canvas, t.x, (t.y - 34f * d).coerceAtLeast(60f * d), t.label, fade, t.color)
+                    drawLabelPill(canvas, t.x, (t.y - 30f * d).coerceAtLeast(62f * d), t.label, fade, t.color)
                 }
             }
 
@@ -559,12 +558,12 @@ object LiveAgentOverlayController {
                 val b = Color.blue(s.color)
 
                 paint.style = Paint.Style.STROKE
-                paint.strokeWidth = 6f * d
+                paint.strokeWidth = 5f * d
                 paint.strokeCap = Paint.Cap.ROUND
                 paint.shader = LinearGradient(
                     s.sx, s.sy, cx, cy,
                     Color.argb(0, r, g, b),
-                    Color.argb((fade * 225).toInt(), r, g, b),
+                    Color.argb((fade * 220).toInt(), r, g, b),
                     Shader.TileMode.CLAMP
                 )
                 canvas.drawLine(s.sx, s.sy, cx, cy, paint)
@@ -572,22 +571,22 @@ object LiveAgentOverlayController {
 
                 paint.style = Paint.Style.FILL
                 paint.color = Color.argb((fade * 245).toInt(), r, g, b)
-                canvas.drawCircle(cx, cy, 9.5f * d, paint)
+                canvas.drawCircle(cx, cy, 8f * d, paint)
                 paint.color = Color.argb((fade * 255).toInt(), 255, 255, 255)
-                canvas.drawCircle(cx, cy, 4f * d, paint)
+                canvas.drawCircle(cx, cy, 3.5f * d, paint)
 
                 if (s.label.isNotBlank()) {
-                    drawLabelPill(canvas, cx, (cy - 28f * d).coerceAtLeast(60f * d), s.label, fade, s.color)
+                    drawLabelPill(canvas, cx, (cy - 26f * d).coerceAtLeast(62f * d), s.label, fade, s.color)
                 }
             }
         }
 
         private fun drawLabelPill(canvas: Canvas, cx: Float, cy: Float, label: String, fade: Float, color: Int) {
-            val w = textPaint.measureText(label) + 20f * d
-            val h = 22f * d
+            val w = textPaint.measureText(label) + 16f * d
+            val h = 20f * d
             val clampedX = cx.coerceIn(w / 2f + 12f * d, width - w / 2f - 12f * d)
             pillRect.set(clampedX - w / 2f, cy - h / 2f, clampedX + w / 2f, cy + h / 2f)
-            pillPaint.color = Color.argb((fade * 225).toInt(), Color.red(color), Color.green(color), Color.blue(color))
+            pillPaint.color = Color.argb((fade * 220).toInt(), Color.red(color), Color.green(color), Color.blue(color))
             canvas.drawRoundRect(pillRect, h / 2f, h / 2f, pillPaint)
             textPaint.alpha = (fade * 255).toInt()
             val baseline = cy - (textPaint.descent() + textPaint.ascent()) / 2f

@@ -100,12 +100,12 @@ class PhoneToolExecutor(
             )
             "open_website" -> {
                 val r = openWebsite(args.optString("url"))
-                if (r.ok) delay(900L)
+                if (r.ok) delay(650L)
                 r
             }
             else -> {
                 val r = execute(toolName, args)
-                if (toolName == "open_app" && r.ok) delay(750L)
+                if (toolName == "open_app" && r.ok) delay(480L)
                 r
             }
         }
@@ -843,7 +843,7 @@ class PhoneToolExecutor(
             ?: return fail("tap_at_percent", "Screen Control OFF", "Enable Bhumika AI Screen Control in Permissions first.")
         val payload = svc.tapAtPercent(xPct, yPct, label)
         val isOk = payload.optBoolean("ok", false)
-        if (isOk) delay(450L)
+        if (isOk) delay(260L)
         return ToolExecutionResult(
             toolName = "tap_at_percent",
             ok = isOk,

@@ -163,8 +163,7 @@ class FloatingBubbleService : Service() {
         LiveAgentOverlayController.showHud(
             context = this,
             mode = HudMode.LISTENING,
-            title = "Sun rahi hoon…",
-            subtitle = "Bolo — e.g. \"WhatsApp kholo\", \"Map lagao\", \"Like karo\"",
+            title = "Listening…",
             onStop = { stopLiveSession(silent = true) }
         )
         voiceManager?.startListening(app.preferences.voiceLanguage.code)
@@ -203,11 +202,12 @@ class FloatingBubbleService : Service() {
             val response = orchestrator?.processMessage(
                 userText = clean,
                 history = history,
+                quietMode = true,
                 onStepUpdate = { step ->
                     LiveAgentOverlayController.showHud(
                         context = this@FloatingBubbleService,
                         mode = HudMode.ACTING,
-                        title = "Working live…",
+                        title = step,
                         subtitle = step,
                         onStop = { stopLiveSession(silent = true) }
                     )
@@ -240,12 +240,31 @@ class FloatingBubbleService : Service() {
                 return@launch
             }
 
+            val isQuickActionDone = response.actions.isNotEmpty() && !response.isError && response.reply.length <= 42
+            if (isQuickActionDone) {
+                LiveAgentOverlayController.showHud(
+                    context = this@FloatingBubbleService,
+                    mode = HudMode.DONE,
+                    title = "Done ✓",
+                    autoHideMs = 1100L
+                )
+                LiveAgentOverlayController.setGlowActive(this@FloatingBubbleService, false)
+                updateBubbleAccent(false)
+                // Reopen listening smoothly in continuous mode without verbose speech recaps!
+                if (liveLoopActive && app.preferences.continuousVoiceMode && pendingConfirm == null) {
+                    delay(450L)
+                    if (liveLoopActive && activeTaskJob?.isActive != true) {
+                        startLiveListening()
+                    }
+                }
+                return@launch
+            }
+
             LiveAgentOverlayController.showHud(
                 context = this@FloatingBubbleService,
                 mode = if (response.isError) HudMode.ERROR else HudMode.SPEAKING,
-                title = if (response.isError) "Oops" else app.preferences.assistantName,
-                subtitle = response.reply,
-                autoHideMs = if (!app.preferences.autoSpeak) 3200L else 0L,
+                title = if (response.isError) "Error" else response.reply.take(28),
+                autoHideMs = if (!app.preferences.autoSpeak) 2600L else 0L,
                 onStop = { stopLiveSession(silent = true) }
             )
 

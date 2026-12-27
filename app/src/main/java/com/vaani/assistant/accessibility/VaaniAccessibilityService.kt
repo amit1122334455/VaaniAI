@@ -173,8 +173,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                 targetRect.centerY().toFloat(),
                 "Tap: ${label.take(18)}"
             )
-            LiveAgentOverlayController.updateStep(this, "Tapping '${label.take(24)}'…")
-            delay(130L)
+            LiveAgentOverlayController.updateStep(this, "Tap: ${label.take(18)}")
+            delay(65L)
         }
 
         // Try direct ACTION_CLICK on node or nearest clickable ancestor
@@ -356,8 +356,8 @@ class VaaniAccessibilityService : AccessibilityService() {
         val y = m.heightPixels * (yPct.coerceIn(1, 99) / 100f)
         val tag = label.ifBlank { "Tap ($xPct%, $yPct%)" }.take(22)
         LiveAgentOverlayController.showTapRipple(this, x, y, tag)
-        LiveAgentOverlayController.updateStep(this, "Tapping $tag…")
-        delay(120L)
+        LiveAgentOverlayController.updateStep(this, tag)
+        delay(60L)
         val ok = performTapGesture(x, y, durationMs = 55L)
         return if (ok) okJson("Tapped at ($xPct%, $yPct%): $tag.") else failJson("Tap gesture failed.")
     }
@@ -395,8 +395,8 @@ class VaaniAccessibilityService : AccessibilityService() {
         val y = (metrics.heightPixels * (yPct.coerceIn(5, 95) / 100f))
 
         LiveAgentOverlayController.showTapRipple(this, x, y, "Double Tap", doubleTap = true)
-        LiveAgentOverlayController.updateStep(this, "Double-tapping screen…")
-        delay(110L)
+        LiveAgentOverlayController.updateStep(this, "Double Tap")
+        delay(55L)
         val ok1 = performTapGesture(x, y, durationMs = 45L)
         kotlinx.coroutines.delay(95L)
         val ok2 = performTapGesture(x, y, durationMs = 45L)
