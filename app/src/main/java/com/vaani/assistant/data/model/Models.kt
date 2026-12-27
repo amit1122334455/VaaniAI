@@ -11,9 +11,9 @@ enum class AiProvider(
 ) {
     GEMINI(
         displayName = "Gemini",
-        defaultModel = "gemini-2.5-flash",
+        defaultModel = "gemini-3.5-flash-lite",
         baseUrl = "https://generativelanguage.googleapis.com/v1beta",
-        keyHint = "AIza...",
+        keyHint = "AQ. / AIza...",
         keyConsoleUrl = "aistudio.google.com"
     ),
     GROQ(

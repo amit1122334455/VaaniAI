@@ -35,7 +35,13 @@ class AppPreferences(private val context: Context) {
 
     fun getModel(provider: AiProvider): String {
         val saved = prefs.getString("model_${provider.name}", "")?.trim()
-        return if (saved.isNullOrEmpty()) provider.defaultModel else saved
+        if (saved.isNullOrEmpty()) return provider.defaultModel
+        // Auto-migrate retired Gemini 2.5 Flash default for new users
+        if (provider == AiProvider.GEMINI && saved == "gemini-2.5-flash") {
+            prefs.edit().putString("model_${provider.name}", provider.defaultModel).apply()
+            return provider.defaultModel
+        }
+        return saved
     }
 
     fun setModel(provider: AiProvider, model: String) {
