@@ -41,11 +41,11 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        clearCache()
+        clearNodeCache()
         if (instance === this) instance = null
     }
 
-    private fun clearCache() {
+    private fun clearNodeCache() {
         nodeCache.clear()
     }
 
@@ -71,7 +71,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                 .put("message", "For your safety, Vaani does not read or control banking, UPI, or wallet apps.")
         }
 
-        clearCache()
+        clearNodeCache()
         val items = JSONArray()
         val metrics = resources.displayMetrics
         val sw = metrics.widthPixels.coerceAtLeast(1)
