@@ -80,7 +80,7 @@ fun CommandsScreen(
                         color = VaaniColors.Muted
                     )
                 }
-                StudioBadge("33 TOOLS", tint = VaaniColors.Sage)
+                StudioBadge("37 TOOLS", tint = VaaniColors.Sage)
             }
         }
 

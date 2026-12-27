@@ -40,7 +40,8 @@ data class ToolExecutionResult(
     val ok: Boolean,
     val actionLabel: String,
     val message: String,
-    val payload: JSONObject
+    val payload: JSONObject,
+    val visionImageBase64: String? = null
 ) {
     fun toActionRecord(): ToolActionRecord = ToolActionRecord(
         toolName = toolName,
@@ -85,6 +86,23 @@ class PhoneToolExecutor(
             )
             "instagram_like_post" -> doubleTapScreen(50, 48)
             "instagram_next_reel" -> scrollScreen("down")
+            "look_at_screen" -> lookAtScreen()
+            "tap_at_percent" -> tapAtPercent(
+                xPct = args.optInt("x_pct", 50),
+                yPct = args.optInt("y_pct", 50),
+                label = args.optString("label")
+            )
+            "long_press_screen" -> longPressAtPercent(
+                xPct = args.optInt("x_pct", 50),
+                yPct = args.optInt("y_pct", 50),
+                durationMs = args.optLong("duration_ms", 2500L),
+                label = args.optString("label")
+            )
+            "open_website" -> {
+                val r = openWebsite(args.optString("url"))
+                if (r.ok) delay(900L)
+                r
+            }
             else -> {
                 val r = execute(toolName, args)
                 if (toolName == "open_app" && r.ok) delay(750L)
@@ -802,6 +820,69 @@ class PhoneToolExecutor(
             )
         } else {
             fail("open_map_navigation", "Map failed", "Google Maps open nahi ho paya.")
+        }
+    }
+
+    private suspend fun lookAtScreen(): ToolExecutionResult {
+        val svc = VaaniAccessibilityService.instance
+            ?: return fail("look_at_screen", "Screen Control OFF", "Enable Bhumika AI Screen Control in Permissions first.")
+        val (ok, b64, msg) = svc.captureScreenBase64()
+        val payload = JSONObject().put("ok", ok).put("message", msg)
+        return ToolExecutionResult(
+            toolName = "look_at_screen",
+            ok = ok,
+            actionLabel = if (ok) "Looked at screen" else "Vision failed",
+            message = msg,
+            payload = payload,
+            visionImageBase64 = if (ok) b64 else null
+        )
+    }
+
+    private suspend fun tapAtPercent(xPct: Int, yPct: Int, label: String): ToolExecutionResult {
+        val svc = VaaniAccessibilityService.instance
+            ?: return fail("tap_at_percent", "Screen Control OFF", "Enable Bhumika AI Screen Control in Permissions first.")
+        val payload = svc.tapAtPercent(xPct, yPct, label)
+        val isOk = payload.optBoolean("ok", false)
+        if (isOk) delay(450L)
+        return ToolExecutionResult(
+            toolName = "tap_at_percent",
+            ok = isOk,
+            actionLabel = label.ifBlank { "Tap ($xPct%, $yPct%)" },
+            message = payload.optString("message"),
+            payload = payload
+        )
+    }
+
+    private suspend fun longPressAtPercent(xPct: Int, yPct: Int, durationMs: Long, label: String): ToolExecutionResult {
+        val svc = VaaniAccessibilityService.instance
+            ?: return fail("long_press_screen", "Screen Control OFF", "Enable Bhumika AI Screen Control in Permissions first.")
+        val payload = svc.longPressAtPercent(xPct, yPct, durationMs, label)
+        val isOk = payload.optBoolean("ok", false)
+        if (isOk) delay(350L)
+        return ToolExecutionResult(
+            toolName = "long_press_screen",
+            ok = isOk,
+            actionLabel = label.ifBlank { "Held ($xPct%, $yPct%)" },
+            message = payload.optString("message"),
+            payload = payload
+        )
+    }
+
+    private fun openWebsite(rawUrl: String): ToolExecutionResult {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return fail("open_website", "Open site", "Website URL is empty.")
+        val normalized = when {
+            trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true) -> trimmed
+            else -> "https://$trimmed"
+        }
+        return runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(normalized)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            ok("open_website", "Opened $trimmed", "Website $trimmed browser me khol di hai.")
+        }.getOrElse {
+            fail("open_website", "Website failed", "Could not open '$trimmed': ${it.message}")
         }
     }
 

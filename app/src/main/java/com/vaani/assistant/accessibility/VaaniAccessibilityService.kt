@@ -3,11 +3,14 @@ package com.vaani.assistant.accessibility
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Base64
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.vaani.assistant.overlay.LiveAgentOverlayController
@@ -16,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -269,6 +273,113 @@ class VaaniAccessibilityService : AccessibilityService() {
             }
         }
         return okJson("Typed \"${text.take(60)}\"$sendNote.")
+    }
+
+    // ─── Vision Screenshot Capture (Android 11+ Real Eyes!) ──────────────
+
+    suspend fun captureScreenBase64(): Triple<Boolean, String?, String> {
+        val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (isBlockedPackage(pkg)) {
+            return Triple(false, null, "Blocked on banking/UPI/wallet app for your safety.")
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return Triple(false, null, "Vision screenshot requires Android 11+. Use read_screen instead.")
+        }
+        LiveAgentOverlayController.updateStep(this, "Looking at screen…")
+        val deferred = CompletableDeferred<Pair<Bitmap?, Int>>()
+        val started = runCatching {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        val bmp = runCatching {
+                            val hw = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                            val soft = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                            hw?.recycle()
+                            screenshot.hardwareBuffer.close()
+                            soft
+                        }.getOrNull()
+                        deferred.complete(bmp to 0)
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        deferred.complete(null to errorCode)
+                    }
+                }
+            )
+            true
+        }.getOrDefault(false)
+
+        if (!started) {
+            return Triple(false, null, "Screenshot request failed. Make sure Screen Control is enabled.")
+        }
+        val (rawBmp, errCode) = withTimeoutOrNull(3500L) { deferred.await() }
+            ?: return Triple(false, null, "Screenshot timed out.")
+        if (rawBmp == null) {
+            return Triple(false, null, "Could not capture screen (error $errCode). DRM/secure screens block screenshots.")
+        }
+
+        return runCatching {
+            val targetW = 720
+            val scaled = if (rawBmp.width > targetW) {
+                val ratio = targetW.toFloat() / rawBmp.width.toFloat()
+                val targetH = (rawBmp.height * ratio).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(rawBmp, targetW, targetH, true).also {
+                    if (it !== rawBmp) rawBmp.recycle()
+                }
+            } else {
+                rawBmp
+            }
+            val baos = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 68, baos)
+            val w = scaled.width
+            val h = scaled.height
+            scaled.recycle()
+            val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            Triple(true, b64, "Captured live screen ($w×$h, package=$pkg). Coordinates use percentage 0-100 from top-left (x_pct, y_pct).")
+        }.getOrElse { ex ->
+            runCatching { rawBmp.recycle() }
+            Triple(false, null, "Screenshot encode failed: ${ex.message}")
+        }
+    }
+
+    // ─── Exact Percentage Coordinate Tap (Works on ANY Icon / Website Dot) ─
+
+    suspend fun tapAtPercent(xPct: Int, yPct: Int, label: String = ""): JSONObject {
+        val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (isBlockedPackage(pkg)) {
+            return failJson("Blocked on banking/UPI/wallet app for your safety.")
+        }
+        val m = resources.displayMetrics
+        val x = m.widthPixels * (xPct.coerceIn(1, 99) / 100f)
+        val y = m.heightPixels * (yPct.coerceIn(1, 99) / 100f)
+        val tag = label.ifBlank { "Tap ($xPct%, $yPct%)" }.take(22)
+        LiveAgentOverlayController.showTapRipple(this, x, y, tag)
+        LiveAgentOverlayController.updateStep(this, "Tapping $tag…")
+        delay(120L)
+        val ok = performTapGesture(x, y, durationMs = 55L)
+        return if (ok) okJson("Tapped at ($xPct%, $yPct%): $tag.") else failJson("Tap gesture failed.")
+    }
+
+    // ─── Press & Hold / Long-Press Gesture (WhatsApp Voice Note, Menus) ──
+
+    suspend fun longPressAtPercent(xPct: Int, yPct: Int, durationMs: Long, label: String = ""): JSONObject {
+        val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (isBlockedPackage(pkg)) {
+            return failJson("Blocked on banking/UPI/wallet app for your safety.")
+        }
+        val clamped = durationMs.coerceIn(600L, 12000L)
+        val m = resources.displayMetrics
+        val x = m.widthPixels * (xPct.coerceIn(1, 99) / 100f)
+        val y = m.heightPixels * (yPct.coerceIn(1, 99) / 100f)
+        val secs = "%.1fs".format(clamped / 1000f)
+        val tag = label.ifBlank { "Hold $secs" }.take(22)
+        LiveAgentOverlayController.showTapRipple(this, x, y, tag, doubleTap = true)
+        LiveAgentOverlayController.updateStep(this, "Holding $tag…")
+        delay(100L)
+        val ok = performTapGesture(x, y, durationMs = clamped)
+        return if (ok) okJson("Held ($xPct%, $yPct%) for $secs.") else failJson("Long-press gesture failed.")
     }
 
     // ─── Double-Tap Gesture (Instagram Posts, Reels, Shorts Like!) ──────

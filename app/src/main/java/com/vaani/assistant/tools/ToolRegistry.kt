@@ -267,6 +267,36 @@ object ToolRegistry {
                 ToolParam("place", "string", "Place, address, or landmark name to show on map.", required = true),
                 ToolParam("navigate", "boolean", "If true, starts turn-by-turn navigation directly. Default false (search/view on map).")
             )
+        ),
+        ToolSpec(
+            name = "open_website",
+            description = "Open any website URL directly in the browser (e.g. 'amazon.in', 'https://youtube.com', 'flipkart.com').",
+            params = listOf(
+                ToolParam("url", "string", "Website domain or full URL to open.", required = true)
+            )
+        ),
+        ToolSpec(
+            name = "look_at_screen",
+            description = "Take a live screenshot of the current screen so you can visually SEE unlabeled icons, 3-dot menus, website layouts, video controls, or custom buttons. Use this whenever read_screen does not show the icon/button you need."
+        ),
+        ToolSpec(
+            name = "tap_at_percent",
+            description = "Tap exact screen coordinates as percentage from top-left (x_pct: 1-99, y_pct: 1-99). Best paired with look_at_screen for icons, dots, website menus, and buttons.",
+            params = listOf(
+                ToolParam("x_pct", "integer", "Horizontal screen percent (0=left, 50=center, 100=right).", required = true),
+                ToolParam("y_pct", "integer", "Vertical screen percent (0=top, 50=middle, 100=bottom).", required = true),
+                ToolParam("label", "string", "Short human-readable label for the live cursor ripple (e.g. '3-dot menu', 'Search icon').")
+            )
+        ),
+        ToolSpec(
+            name = "long_press_screen",
+            description = "Press and hold exact screen coordinates (useful for recording WhatsApp voice notes, opening reactions, or context menus).",
+            params = listOf(
+                ToolParam("x_pct", "integer", "Horizontal percent 1-99.", required = true),
+                ToolParam("y_pct", "integer", "Vertical percent 1-99.", required = true),
+                ToolParam("duration_ms", "integer", "Hold duration in milliseconds (600-12000, default 2500)."),
+                ToolParam("label", "string", "Short label shown on live overlay (e.g. 'Hold Mic').")
+            )
         )
     )
 

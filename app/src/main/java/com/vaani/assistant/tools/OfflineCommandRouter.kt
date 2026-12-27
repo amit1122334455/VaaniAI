@@ -129,6 +129,14 @@ object OfflineCommandRouter {
             }
         }
 
+        // Direct website URL: "open amazon.in", "flipkart.com kholo"
+        val urlMatch = Regex("([a-z0-9-]+\\.(?:com|in|org|net|io|co|ai|dev|edu|gov)(?:/[^\\s]*)?)").find(low)
+        if (urlMatch != null && low.containsAny("open", "kholo", "visit", "website", "site", "jao", "chalo", "खोलो")) {
+            val url = urlMatch.groupValues[1]
+            val res = executor.execute("open_website", JSONObject().put("url", url))
+            return OfflineMatch(res.message, listOf(res.toActionRecord()))
+        }
+
         // Open app: "open youtube", "youtube kholo", "launch camera"
         val openPrefix = Regex("^(?:open|launch|start)\\s+([a-z0-9 .]+)$").find(low)
         val openSuffix = Regex("^([a-z0-9 .]+?)\\s+(?:kholo|khol do|open karo|chalu karo|खोलो)$").find(low)

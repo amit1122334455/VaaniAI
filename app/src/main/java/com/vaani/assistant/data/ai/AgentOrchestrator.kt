@@ -168,6 +168,12 @@ Rules:
   - To browse feeds/Reels/chats, call `scroll_screen` (`down`, `up`, `left`, `right`).
   - To read or reply to incoming messages, use `read_notifications` and `reply_notification`.
   - To show a location or start turn-by-turn directions, call `open_map_navigation` directly (`navigate=true` when the user wants directions/route).
+  - To open any website directly, call `open_website` (e.g. `amazon.in`, `youtube.com`).
+  - FULL VISION OPERATOR WORKFLOW (like Astra / Skydive for Android):
+    1. Start with `read_screen` for fast text/button labels.
+    2. Whenever `read_screen` misses an unlabeled icon, 3-dot menu (`⋮`), custom website control, video button, or WhatsApp mic icon — call `look_at_screen` to SEE the live screenshot!
+    3. Use `tap_at_percent(x_pct, y_pct, label)` to tap the EXACT pixel visually seen in the screenshot, or `long_press_screen` to hold buttons (e.g. WhatsApp voice note mic or message reactions).
+    4. Keep moving step-by-step until the user's task is genuinely complete, then reply naturally & briefly!
 - Be honest about real limits: you NEVER touch OTP/password fields, lock screens, or banking/UPI/wallet apps.$memoryBlock
         """.trimIndent()
     }
@@ -202,7 +208,7 @@ Rules:
         val endpoint = "${AiProvider.GEMINI.baseUrl}/models/$model:generateContent"
         val authHeaders = mapOf("x-goog-api-key" to apiKey)
 
-        repeat(12) {
+        repeat(20) {
             val bodyJson = JSONObject()
                 .put(
                     "systemInstruction",
@@ -252,6 +258,7 @@ Rules:
             }
 
             val responseParts = JSONArray()
+            val visionImages = mutableListOf<String>()
             for ((name, args) in functionCalls) {
                 val spec = ToolRegistry.find(name)
                 if (spec?.requiresConfirmation == true && preferences.confirmSensitiveActions) {
@@ -279,8 +286,25 @@ Rules:
                             .put("response", result.payload)
                     )
                 )
+                result.visionImageBase64?.let { b64 -> visionImages.add(b64) }
             }
             contents.put(JSONObject().put("role", "user").put("parts", responseParts))
+            if (visionImages.isNotEmpty()) {
+                val imgParts = JSONArray().put(
+                    JSONObject().put("text", "Live screenshot from look_at_screen. Coordinates are percent (0-100) from top-left (x_pct, y_pct).")
+                )
+                visionImages.forEach { b64 ->
+                    imgParts.put(
+                        JSONObject().put(
+                            "inlineData",
+                            JSONObject()
+                                .put("mimeType", "image/jpeg")
+                                .put("data", b64)
+                        )
+                    )
+                }
+                contents.put(JSONObject().put("role", "user").put("parts", imgParts))
+            }
         }
 
         val fallback = if (actions.isNotEmpty()) {
@@ -323,7 +347,7 @@ Rules:
             headers["X-Title"] = "Bhumika AI Assistant"
         }
 
-        repeat(12) {
+        repeat(20) {
             val bodyJson = JSONObject()
                 .put("model", model)
                 .put("messages", messages)
@@ -383,6 +407,22 @@ Rules:
                         .put("name", name)
                         .put("content", result.payload.toString())
                 )
+                result.visionImageBase64?.let { b64 ->
+                    messages.put(
+                        JSONObject()
+                            .put("role", "user")
+                            .put(
+                                "content",
+                                JSONArray()
+                                    .put(JSONObject().put("type", "text").put("text", "Here is the live screenshot from look_at_screen. Coordinates are percent (0-100) from top-left."))
+                                    .put(
+                                        JSONObject()
+                                            .put("type", "image_url")
+                                            .put("image_url", JSONObject().put("url", "data:image/jpeg;base64,$b64"))
+                                    )
+                            )
+                    )
+                }
             }
         }
 
@@ -403,6 +443,10 @@ Rules:
         "type_text" -> "Typing \"${args.optString("text").take(20)}\"…"
         "lookup_contact" -> "Searching contact '${args.optString("name")}'…"
         "open_map_navigation" -> "Opening Maps: ${args.optString("place").take(22)}…"
+        "open_website" -> "Opening ${args.optString("url").take(24)}…"
+        "look_at_screen" -> "Looking at screen (Vision)…"
+        "tap_at_percent" -> "Tapping ${args.optString("label").ifBlank { "(${args.optInt("x_pct")}%, ${args.optInt("y_pct")}%)" }}…"
+        "long_press_screen" -> "Holding ${args.optString("label").ifBlank { "button" }}…"
         "read_notifications" -> "Reading notifications…"
         "global_action" -> "Doing ${args.optString("action")}…"
         else -> "Running ${name.replace('_', ' ')}…"
