@@ -193,6 +193,7 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
 
     var currentTab by remember { mutableStateOf(AppTab.COMPANION) }
     var permRefreshKey by remember { mutableIntStateOf(0) }
+    var pendingBubbleStart by remember { mutableStateOf(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -200,6 +201,12 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
             if (event == Lifecycle.Event.ON_RESUME) {
                 permRefreshKey++
                 vm.refreshLocalData()
+                // Auto-spawn floating Live Orb right after user grants Display over other apps!
+                val canOverlay = android.provider.Settings.canDrawOverlays(context)
+                if (canOverlay && (pendingBubbleStart || (settings.bubbleEnabled && !com.vaani.assistant.overlay.FloatingBubbleService.isRunning))) {
+                    pendingBubbleStart = false
+                    vm.setBubbleEnabled(true)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -301,9 +308,11 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         onClearChat = vm::clearChat,
                         onToggleLightDark = { vm.selectAppTheme(togglePairedTheme(settings.appTheme)) },
                         onToggleLiveBubble = {
-                            if (settings.bubbleEnabled) {
+                            if (settings.bubbleEnabled && com.vaani.assistant.overlay.FloatingBubbleService.isRunning) {
+                                pendingBubbleStart = false
                                 vm.setBubbleEnabled(false)
                             } else if (!android.provider.Settings.canDrawOverlays(context)) {
+                                pendingBubbleStart = true
                                 context.startActivity(
                                     android.content.Intent(
                                         android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -311,6 +320,7 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                                     ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                                 )
                             } else {
+                                pendingBubbleStart = false
                                 vm.setBubbleEnabled(true)
                             }
                         },
@@ -1003,10 +1013,12 @@ private fun CompanionAvatarSlot(
     onTap: () -> Unit,
     onDoubleTap: () -> Unit
 ) {
-    if (settings.avatarMode == AvatarMode.VRM_3D && settings.hasCustomVrm) {
+    if (settings.avatarMode == AvatarMode.VRM_3D) {
         VrmAvatarView(
             modelFile = customVrmFile,
             modelVersion = settings.vrmVersion,
+            useBuiltinAnime = !settings.hasCustomVrm,
+            characterTag = settings.characterId.name.lowercase(),
             emotion = currentEmotion,
             voicePhase = voicePhase,
             mouthAmplitude = speechAmp,

@@ -696,8 +696,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     fun selectCharacter(character: CharacterId) {
         prefs.characterId = character
         prefs.assistantName = character.displayName
-        // Auto-switch off VRM if user taps one of the 4 built-in characters
-        if (prefs.avatarMode == AvatarMode.VRM_3D) {
+        // Keep built-in 3D Anime mode active when switching characters so colorways update live!
+        if (prefs.avatarMode == AvatarMode.VRM_3D && prefs.hasCustomVrm) {
             prefs.avatarMode = AvatarMode.ANIME_2D
         }
         _settings.value = readSettings()

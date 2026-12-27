@@ -2,8 +2,11 @@ package com.vaani.assistant.overlay
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
+import android.content.pm.ServiceInfo
+import androidx.core.app.ServiceCompat
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -110,6 +113,7 @@ class FloatingBubbleService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         startForegroundNotification()
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
@@ -488,7 +492,16 @@ class FloatingBubbleService : Service() {
             .addAction(0, "Stop", stopIntent)
             .setOngoing(true)
             .build()
-        startForeground(NOTIFICATION_ID, notification)
+        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        } else {
+            0
+        }
+        runCatching {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+        }.onFailure {
+            runCatching { startForeground(NOTIFICATION_ID, notification) }
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -607,6 +620,7 @@ class FloatingBubbleService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        isRunning = false
         uiHandler.removeCallbacks(idleDimRunnable)
         snapAnimator?.cancel()
         runCatching { unregisterReceiver(screenOffReceiver) }
@@ -901,7 +915,15 @@ class FloatingBubbleService : Service() {
         const val ACTION_REFRESH_STYLE = "com.vaani.assistant.REFRESH_STYLE"
         private const val NOTIFICATION_ID = 4201
 
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
         fun refreshStyle(context: Context) {
+            if (!isRunning) {
+                if (Settings.canDrawOverlays(context)) start(context)
+                return
+            }
             val intent = Intent(context, FloatingBubbleService::class.java).apply {
                 action = ACTION_REFRESH_STYLE
             }

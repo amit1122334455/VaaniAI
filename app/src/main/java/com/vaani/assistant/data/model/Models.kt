@@ -47,8 +47,8 @@ enum class SarvamVoice(val apiName: String, val label: String) {
 }
 
 enum class AvatarMode(val label: String) {
-    ANIME_2D("Anime Girl"),
-    VRM_3D("3D VRM / GLB")
+    ANIME_2D("Anime 2D"),
+    VRM_3D("3D Anime")
 }
 
 enum class AppThemeId(

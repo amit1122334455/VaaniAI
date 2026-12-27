@@ -152,13 +152,25 @@ class AppPreferences(private val context: Context) {
                 .apply()
         }
 
-    // 3D VRM / Anime Avatar Mode
+    // 3D VRM / Built-in 3D Anime / 2D Anime Avatar Mode
     var avatarMode: AvatarMode
         get() {
-            val raw = prefs.getString(KEY_AVATAR_MODE, AvatarMode.ANIME_2D.name)
-            return AvatarMode.entries.firstOrNull { it.name == raw } ?: AvatarMode.ANIME_2D
+            if (!prefs.getBoolean(KEY_MIGRATED_V9_3D, false)) {
+                prefs.edit()
+                    .putString(KEY_AVATAR_MODE, AvatarMode.VRM_3D.name)
+                    .putBoolean(KEY_MIGRATED_V9_3D, true)
+                    .apply()
+                return AvatarMode.VRM_3D
+            }
+            val raw = prefs.getString(KEY_AVATAR_MODE, AvatarMode.VRM_3D.name)
+            return AvatarMode.entries.firstOrNull { it.name == raw } ?: AvatarMode.VRM_3D
         }
-        set(value) = prefs.edit().putString(KEY_AVATAR_MODE, value.name).apply()
+        set(value) {
+            prefs.edit()
+                .putString(KEY_AVATAR_MODE, value.name)
+                .putBoolean(KEY_MIGRATED_V9_3D, true)
+                .apply()
+        }
 
     var vrmModelName: String
         get() = prefs.getString(KEY_VRM_NAME, "")?.trim() ?: ""
@@ -269,6 +281,7 @@ class AppPreferences(private val context: Context) {
         private const val KEY_ASSISTANT_NAME = "assistant_name"
         private const val KEY_MIGRATED_BHUMIKA = "name_migrated_bhumika"
         private const val KEY_AVATAR_MODE = "avatar_mode"
+        private const val KEY_MIGRATED_V9_3D = "ui_v9_builtin_3d_migrated"
         private const val KEY_VRM_NAME = "vrm_model_name"
         private const val KEY_THEME = "app_theme"
         private const val KEY_MIGRATED_V4_LIGHT = "ui_v4_porcelain_migrated"

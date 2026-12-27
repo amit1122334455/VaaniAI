@@ -52,6 +52,8 @@ fun VrmAvatarView(
     framing: CameraFraming = CameraFraming.BUST,
     accentHex: Long = 0xFFD65C56,
     size: Dp = 240.dp,
+    useBuiltinAnime: Boolean = false,
+    characterTag: String = "bhumika",
     onDoubleTap: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -73,9 +75,13 @@ fun VrmAvatarView(
         "https://appassets.androidplatform.net/models/${modelFile.name}?v=$modelVersion"
     }
 
-    LaunchedEffect(isReady, modelUrl) {
-        if (isReady && modelFile.exists()) {
-            webViewRef?.evaluateJavascript("window.vaaniLoadModel('$modelUrl');", null)
+    LaunchedEffect(isReady, modelUrl, useBuiltinAnime, characterTag) {
+        if (isReady) {
+            if (!useBuiltinAnime && modelFile.exists()) {
+                webViewRef?.evaluateJavascript("window.vaaniLoadModel('$modelUrl');", null)
+            } else {
+                webViewRef?.evaluateJavascript("window.vaaniShowBuiltinAnime('$characterTag');", null)
+            }
         }
     }
 

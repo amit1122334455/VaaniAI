@@ -192,10 +192,12 @@ fun StudioScreen(
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (state.avatarMode == AvatarMode.VRM_3D && state.hasCustomVrm && customVrmFile != null) {
+                if (state.avatarMode == AvatarMode.VRM_3D && customVrmFile != null) {
                     VrmAvatarView(
                         modelFile = customVrmFile,
                         modelVersion = state.vrmVersion,
+                        useBuiltinAnime = !state.hasCustomVrm,
+                        characterTag = state.characterId.name.lowercase(),
                         emotion = previewEmotion,
                         voicePhase = previewVoicePhase,
                         mouthAmplitude = previewMouthAmp,
@@ -421,7 +423,7 @@ private fun StudioLookTab(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 pair.forEach { ch ->
-                    val selected = state.avatarMode == AvatarMode.ANIME_2D && ch == state.characterId
+                    val selected = ch == state.characterId
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -467,8 +469,7 @@ private fun StudioLookTab(
                 selectedIndex = AvatarMode.entries.indexOf(state.avatarMode),
                 onSelect = { idx ->
                     val mode = AvatarMode.entries[idx]
-                    if (mode == AvatarMode.VRM_3D && !state.hasCustomVrm) onPickVrmFile()
-                    else onSelectAvatarMode(mode)
+                    onSelectAvatarMode(mode)
                 }
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -522,7 +523,7 @@ private fun StudioLookTab(
             ChipSection("Pose & Motion", AvatarPose.entries.map { it.label }, AvatarPose.entries.indexOf(state.avatarPose)) {
                 onSelectPose(AvatarPose.entries[it])
             }
-            if (state.avatarMode == AvatarMode.VRM_3D && state.hasCustomVrm) {
+            if (state.avatarMode == AvatarMode.VRM_3D) {
                 ChipSection("3D Camera Framing", CameraFraming.entries.map { it.label }, CameraFraming.entries.indexOf(state.cameraFraming)) {
                     onSelectFraming(CameraFraming.entries[it])
                 }
