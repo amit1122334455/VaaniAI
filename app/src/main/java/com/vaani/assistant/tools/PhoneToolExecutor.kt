@@ -83,6 +83,8 @@ class PhoneToolExecutor(
                 target = args.optString("target"),
                 message = args.optString("message")
             )
+            "instagram_like_post" -> doubleTapScreen(50, 48)
+            "instagram_next_reel" -> scrollScreen("down")
             else -> {
                 val r = execute(toolName, args)
                 if (toolName == "open_app" && r.ok) delay(750L)

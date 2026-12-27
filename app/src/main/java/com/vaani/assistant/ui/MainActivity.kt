@@ -86,6 +86,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -99,9 +100,11 @@ import com.vaani.assistant.data.model.ToolActionRecord
 import com.vaani.assistant.data.model.VoicePhase
 import com.vaani.assistant.ui.components.CuteAmbientBackground
 import com.vaani.assistant.ui.components.MiniWaveBars
+import com.vaani.assistant.ui.components.PremiumAccentText
 import com.vaani.assistant.ui.components.VaaniAvatar3D
 import com.vaani.assistant.ui.components.VoiceOrb
 import com.vaani.assistant.ui.components.VrmAvatarView
+import com.vaani.assistant.ui.components.springClickable
 import com.vaani.assistant.ui.screens.CommandsScreen
 import com.vaani.assistant.ui.screens.MemoryScreen
 import com.vaani.assistant.ui.screens.StudioScreen
@@ -121,6 +124,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
+            val isLight = VaaniColors.activeTheme.isLight
+            LaunchedEffect(isLight) {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = isLight
+                controller.isAppearanceLightNavigationBars = isLight
+            }
             VaaniTheme(themeId = VaaniColors.activeTheme) {
                 Surface(modifier = Modifier.fillMaxSize(), color = VaaniColors.Background) {
                     VaaniMainShell()
@@ -314,7 +323,9 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         onSelectParticles = vm::selectParticleStyle,
                         onSelectBackground = vm::selectBackgroundStyle,
                         onSelectCharacter = vm::selectCharacter,
-                        onContinuousModeChange = vm::updateContinuousVoiceMode
+                        onContinuousModeChange = vm::updateContinuousVoiceMode,
+                        onSarvamKeyChange = vm::updateSarvamKey,
+                        onSelectSarvamVoice = vm::selectSarvamVoice
                     )
                 }
             }
@@ -359,12 +370,8 @@ private fun VaaniBottomNavBar(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(if (selected) VaaniColors.SurfaceElevated else Color.Transparent)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = { onSelect(tab) }
-                    )
+                    .background(if (selected) VaaniColors.DustyRedSoft else Color.Transparent)
+                    .springClickable { onSelect(tab) }
                     .padding(vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -372,7 +379,7 @@ private fun VaaniBottomNavBar(
                 Icon(
                     imageVector = tab.icon,
                     contentDescription = tab.label,
-                    tint = if (selected) VaaniColors.Bone else VaaniColors.Muted,
+                    tint = if (selected) VaaniColors.DustyRed else VaaniColors.Muted,
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
@@ -452,10 +459,9 @@ private fun CompanionTabContent(
                     .weight(1f)
                     .clickable(onClick = onOpenStudio)
             ) {
-                Text(
+                PremiumAccentText(
                     text = settings.assistantName,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.2.sp
                     )
                 )
@@ -585,7 +591,7 @@ private fun CompanionTabContent(
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(VaaniColors.SurfaceElevated)
                                     .border(1.dp, VaaniColors.Border, RoundedCornerShape(10.dp))
-                                    .clickable { onSubmitMessage(sample) }
+                                    .springClickable { onSubmitMessage(sample) }
                                     .padding(horizontal = 12.dp, vertical = 8.dp)
                             ) {
                                 Text(sample, style = MaterialTheme.typography.labelMedium, color = VaaniColors.Bone)
@@ -690,15 +696,15 @@ private fun CompanionTabContent(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(VaaniColors.Bone)
-                        .clickable {
+                        .background(VaaniColors.DustyRed)
+                        .springClickable {
                             val text = inputText
                             inputText = ""
                             onSubmitMessage(text)
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Send", tint = VaaniColors.Background)
+                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Send", tint = Color.White)
                 }
             } else {
                 VoiceOrb(phase = voicePhase, rmsLevel = rmsLevel, size = 48.dp, onClick = onTriggerMic)

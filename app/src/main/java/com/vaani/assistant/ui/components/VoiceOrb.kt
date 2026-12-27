@@ -76,10 +76,10 @@ fun VoiceOrb(
     }
 
     val iconTint = when (phase) {
-        VoicePhase.LISTENING -> VaaniColors.Bone
+        VoicePhase.LISTENING -> Color.White
         VoicePhase.THINKING -> VaaniColors.Ochre
-        VoicePhase.SPEAKING -> VaaniColors.Background
-        VoicePhase.IDLE -> VaaniColors.Background
+        VoicePhase.SPEAKING -> Color.White
+        VoicePhase.IDLE -> VaaniColors.Surface
     }
 
     val ringScale = when (phase) {

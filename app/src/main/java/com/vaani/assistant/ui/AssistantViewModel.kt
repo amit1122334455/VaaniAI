@@ -23,6 +23,7 @@ import com.vaani.assistant.data.model.MessageRole
 import com.vaani.assistant.data.model.NoteItem
 import com.vaani.assistant.data.model.ParticleStyle
 import com.vaani.assistant.data.model.PendingConfirmation
+import com.vaani.assistant.data.model.SarvamVoice
 import com.vaani.assistant.data.model.VoiceEngine
 import com.vaani.assistant.data.model.VoiceLanguage
 import com.vaani.assistant.data.model.VoicePhase
@@ -44,7 +45,9 @@ data class SettingsUiState(
     val apiKey: String = "",
     val model: String = AiProvider.GEMINI.defaultModel,
     val hasApiKey: Boolean = false,
-    val voiceEngine: VoiceEngine = VoiceEngine.GEMINI_TTS,
+    val voiceEngine: VoiceEngine = VoiceEngine.SARVAM,
+    val sarvamApiKey: String = "",
+    val sarvamVoice: SarvamVoice = SarvamVoice.SIMRAN,
     val geminiVoice: GeminiVoice = GeminiVoice.LEDA,
     val elevenLabsApiKey: String = "",
     val elevenLabsVoiceId: String = "",
@@ -527,6 +530,19 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _settings.value = readSettings()
     }
 
+    fun updateSarvamKey(key: String) {
+        prefs.sarvamApiKey = key
+        if (key.trim().isNotEmpty() && prefs.voiceEngine != VoiceEngine.SARVAM) {
+            prefs.voiceEngine = VoiceEngine.SARVAM
+        }
+        _settings.value = readSettings()
+    }
+
+    fun selectSarvamVoice(voice: SarvamVoice) {
+        prefs.sarvamVoice = voice
+        _settings.value = readSettings()
+    }
+
     fun updateElevenLabsVoiceId(id: String) {
         prefs.elevenLabsVoiceId = id
         _settings.value = readSettings()
@@ -685,6 +701,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             model = prefs.getModel(provider),
             hasApiKey = prefs.hasActiveApiKey,
             voiceEngine = prefs.voiceEngine,
+            sarvamApiKey = prefs.sarvamApiKey,
+            sarvamVoice = prefs.sarvamVoice,
             geminiVoice = prefs.geminiVoice,
             elevenLabsApiKey = prefs.elevenLabsApiKey,
             elevenLabsVoiceId = prefs.elevenLabsVoiceId,

@@ -33,9 +33,17 @@ enum class AiProvider(
 }
 
 enum class VoiceEngine(val displayName: String, val subtitle: String) {
-    GEMINI_TTS("Gemini Cute Voice", "Same Gemini key • laughs, smiles & shy tone"),
+    SARVAM("Sarvam Indian Voice", "Real sweet Hindi girl • India servers • super fast"),
     ELEVENLABS("ElevenLabs", "Ultra-real voice • needs ElevenLabs key"),
+    GEMINI_TTS("Gemini Cute Voice", "Same Gemini key • laughs, smiles & shy tone"),
     ANDROID_TTS("Offline Voice", "Fast on-device fallback")
+}
+
+enum class SarvamVoice(val apiName: String, val label: String) {
+    SIMRAN("simran", "Simran (Cute & Sweet)"),
+    RITU("ritu", "Ritu (Soft & Warm)"),
+    MANISHA("manisha", "Manisha (Clear & Gentle)"),
+    ANUSHKA("anushka", "Anushka (Expressive)")
 }
 
 enum class AvatarMode(val label: String) {
@@ -51,8 +59,14 @@ enum class AppThemeId(
     val borderHex: Long,
     val primaryHex: Long,
     val secondaryHex: Long,
-    val accentHex: Long
+    val accentHex: Long,
+    val isLight: Boolean = false
 ) {
+    // Crisp Premium Light Themes
+    IVORY_LIGHT("Ivory", 0xFFFAF7F2, 0xFFFFFFFF, 0xFFF2ECE3, 0xFFE2D9CC, 0xFF1A1816, 0xFF5D564E, 0xFFC85A53, isLight = true),
+    SAKURA_LIGHT("Blossom", 0xFFFDF5F8, 0xFFFFFFFF, 0xFFF7E9EE, 0xFFEAD2DB, 0xFF28191F, 0xFF6E505B, 0xFFD9648C, isLight = true),
+    FROST_LIGHT("Frost", 0xFFF3F7FC, 0xFFFFFFFF, 0xFFE8F0FA, 0xFFD2DFEE, 0xFF142030, 0xFF4F6278, 0xFF3478B8, isLight = true),
+    // Matte Editorial Dark Themes
     MATTE_EDITORIAL("Matte", 0xFF0B0C0E, 0xFF131519, 0xFF1B1E24, 0xFF282B33, 0xFFE6E3DC, 0xFFB8B1A6, 0xFFD65C56),
     SAKURA_NIGHT("Sakura", 0xFF100B0E, 0xFF191116, 0xFF23181F, 0xFF35242E, 0xFFF4E8EC, 0xFFC7AAB4, 0xFFE882A3),
     MIDNIGHT_OCEAN("Ocean", 0xFF080C14, 0xFF0F1622, 0xFF162030, 0xFF25344A, 0xFFE2EBF6, 0xFF9FB4CC, 0xFF64A6D8),

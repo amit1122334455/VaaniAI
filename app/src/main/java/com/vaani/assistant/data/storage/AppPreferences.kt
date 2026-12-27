@@ -12,6 +12,7 @@ import com.vaani.assistant.data.model.CameraFraming
 import com.vaani.assistant.data.model.CharacterId
 import com.vaani.assistant.data.model.GeminiVoice
 import com.vaani.assistant.data.model.ParticleStyle
+import com.vaani.assistant.data.model.SarvamVoice
 import com.vaani.assistant.data.model.VoiceEngine
 import com.vaani.assistant.data.model.VoiceLanguage
 import java.io.File
@@ -82,6 +83,18 @@ class AppPreferences(private val context: Context) {
         get() = prefs.getString(KEY_ELEVENLABS_VOICE_ID, DEFAULT_ELEVENLABS_VOICE)?.trim()
             .takeUnless { it.isNullOrEmpty() } ?: DEFAULT_ELEVENLABS_VOICE
         set(value) = prefs.edit().putString(KEY_ELEVENLABS_VOICE_ID, value.trim()).apply()
+
+    // Sarvam AI (India's native sweet Hindi girl TTS)
+    var sarvamApiKey: String
+        get() = prefs.getString(KEY_SARVAM_KEY, "")?.trim() ?: ""
+        set(value) = prefs.edit().putString(KEY_SARVAM_KEY, value.trim()).apply()
+
+    var sarvamVoice: SarvamVoice
+        get() {
+            val raw = prefs.getString(KEY_SARVAM_VOICE, SarvamVoice.SIMRAN.name)
+            return SarvamVoice.entries.firstOrNull { it.name == raw } ?: SarvamVoice.SIMRAN
+        }
+        set(value) = prefs.edit().putString(KEY_SARVAM_VOICE, value.name).apply()
 
     var cutePersonality: Boolean
         get() = prefs.getBoolean(KEY_CUTE_PERSONALITY, true)
@@ -215,6 +228,8 @@ class AppPreferences(private val context: Context) {
         private const val KEY_GEMINI_VOICE = "gemini_voice"
         private const val KEY_ELEVENLABS_KEY = "elevenlabs_api_key"
         private const val KEY_ELEVENLABS_VOICE_ID = "elevenlabs_voice_id"
+        private const val KEY_SARVAM_KEY = "sarvam_api_key"
+        private const val KEY_SARVAM_VOICE = "sarvam_voice"
         private const val KEY_CUTE_PERSONALITY = "cute_personality"
         private const val KEY_LANGUAGE = "voice_language"
         private const val KEY_AUTO_SPEAK = "auto_speak"

@@ -101,14 +101,24 @@ class ExpressiveVoiceEngine(
 
         speakJob = scope.launch {
             val engine = preferences.voiceEngine
+            val sarvamKey = preferences.sarvamApiKey
             val geminiKey = preferences.getApiKey(AiProvider.GEMINI)
             val elevenKey = preferences.elevenLabsApiKey
             val errors = mutableListOf<String>()
 
             val played = when (engine) {
+                VoiceEngine.SARVAM -> {
+                    when {
+                        sarvamKey.isNotBlank() && trySarvamAi(clean, emotion, sarvamKey, languageCode, errors) -> true
+                        elevenKey.isNotBlank() && tryElevenLabs(clean, emotion, elevenKey, errors) -> true
+                        geminiKey.isNotBlank() && tryGeminiTts(clean, emotion, geminiKey, errors) -> true
+                        else -> false
+                    }
+                }
                 VoiceEngine.ELEVENLABS -> {
                     when {
                         elevenKey.isNotBlank() && tryElevenLabs(clean, emotion, elevenKey, errors) -> true
+                        sarvamKey.isNotBlank() && trySarvamAi(clean, emotion, sarvamKey, languageCode, errors) -> true
                         geminiKey.isNotBlank() && tryGeminiTts(clean, emotion, geminiKey, errors) -> true
                         else -> false
                     }
@@ -116,6 +126,7 @@ class ExpressiveVoiceEngine(
                 VoiceEngine.GEMINI_TTS -> {
                     when {
                         geminiKey.isNotBlank() && tryGeminiTts(clean, emotion, geminiKey, errors) -> true
+                        sarvamKey.isNotBlank() && trySarvamAi(clean, emotion, sarvamKey, languageCode, errors) -> true
                         elevenKey.isNotBlank() && tryElevenLabs(clean, emotion, elevenKey, errors) -> true
                         else -> false
                     }
@@ -128,10 +139,10 @@ class ExpressiveVoiceEngine(
 
             if (!played && isActive) {
                 if (errors.isNotEmpty()) {
-                    // Show PRIMARY engine's exact error first so nothing is hidden!
                     _voiceStatus.value = "Fallback: ${errors.first()}"
                 } else {
                     val hint = when {
+                        engine == VoiceEngine.SARVAM && sarvamKey.isBlank() -> "Add Sarvam AI key (real Indian Hindi voice!)"
                         engine == VoiceEngine.ELEVENLABS && elevenKey.isBlank() -> "Add ElevenLabs API key for cute voice"
                         engine == VoiceEngine.GEMINI_TTS && geminiKey.isBlank() -> "Add Gemini API key for cute voice"
                         else -> "Using Offline Android TTS fallback"
@@ -169,6 +180,78 @@ class ExpressiveVoiceEngine(
             androidTts = null
         }
         scope.cancel()
+    }
+
+    // ─── Sarvam AI (India's Native Sweet Hindi Girl TTS — bulbul:v3) ───
+
+    private suspend fun trySarvamAi(
+        text: String,
+        emotion: AvatarEmotion,
+        apiKey: String,
+        languageCode: String,
+        errors: MutableList<String>
+    ): Boolean {
+        val speaker = preferences.sarvamVoice.apiName
+        val pace = when (emotion) {
+            AvatarEmotion.SHY -> 0.94
+            AvatarEmotion.SLEEPY -> 0.89
+            AvatarEmotion.LOVE -> 0.96
+            AvatarEmotion.LAUGH -> 1.03
+            AvatarEmotion.SAD -> 0.93
+            else -> 0.99
+        }
+        val lang = if (languageCode.startsWith("en")) "en-IN" else "hi-IN"
+        var lastError = "Sarvam AI failed"
+
+        val tempFile = runCatching {
+            val body = JSONObject()
+                .put("text", text)
+                .put("language_code", lang)
+                .put("model", "bulbul:v3")
+                .put("speaker", speaker)
+                .put("pace", pace)
+
+            val req = Request.Builder()
+                .url("https://api.sarvam.ai/text-to-speech")
+                .header("api-subscription-key", apiKey)
+                .header("Content-Type", "application/json")
+                .post(body.toString().toRequestBody(jsonMedia))
+                .build()
+
+            http.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    val msg = runCatching {
+                        val obj = JSONObject(raw)
+                        obj.optJSONObject("error")?.optString("message")
+                            ?: obj.optString("message", raw)
+                    }.getOrDefault(raw).take(70)
+                    lastError = "Sarvam HTTP ${res.code}: $msg"
+                    return@use null
+                }
+                val audios = JSONObject(raw).optJSONArray("audios")
+                if (audios == null || audios.length() == 0) {
+                    lastError = "Sarvam returned no audio"
+                    return@use null
+                }
+                val wavBytes = Base64.decode(audios.getString(0), Base64.DEFAULT)
+                val file = File(context.cacheDir, "vaani_sarvam_${System.currentTimeMillis()}.wav")
+                file.writeBytes(wavBytes)
+                file
+            }
+        }.getOrElse {
+            lastError = "Sarvam error: ${it.message?.take(55) ?: "network"}"
+            null
+        }
+
+        if (tempFile == null) {
+            errors.add(lastError)
+            return false
+        }
+
+        _voiceStatus.value = "Playing: Sarvam Hindi (${speaker.replaceFirstChar { it.uppercase() }})"
+        playMp3File(tempFile)
+        return true
     }
 
     // ─── Gemini 2.5 Native Expressive TTS (PCM 24kHz + True Lip-Sync) ───

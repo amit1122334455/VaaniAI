@@ -66,6 +66,7 @@ import com.vaani.assistant.data.model.CharacterId
 import com.vaani.assistant.data.model.ElevenVoicePreset
 import com.vaani.assistant.data.model.GeminiVoice
 import com.vaani.assistant.data.model.ParticleStyle
+import com.vaani.assistant.data.model.SarvamVoice
 import com.vaani.assistant.data.model.VoiceEngine
 import com.vaani.assistant.data.model.VoiceLanguage
 import com.vaani.assistant.data.model.VoicePhase
@@ -73,6 +74,7 @@ import com.vaani.assistant.notifications.VaaniNotificationService
 import com.vaani.assistant.ui.SettingsUiState
 import com.vaani.assistant.ui.components.VaaniAvatar3D
 import com.vaani.assistant.ui.components.VrmAvatarView
+import com.vaani.assistant.ui.components.springClickable
 import com.vaani.assistant.ui.theme.VaaniColors
 import java.io.File
 
@@ -112,11 +114,14 @@ fun StudioScreen(
     onSelectParticles: (ParticleStyle) -> Unit = {},
     onSelectBackground: (BackgroundStyle) -> Unit = {},
     onSelectCharacter: (CharacterId) -> Unit = {},
-    onContinuousModeChange: (Boolean) -> Unit = {}
+    onContinuousModeChange: (Boolean) -> Unit = {},
+    onSarvamKeyChange: (String) -> Unit = {},
+    onSelectSarvamVoice: (SarvamVoice) -> Unit = {}
 ) {
     val context = LocalContext.current
     var showKey by remember { mutableStateOf(false) }
     var showElevenKey by remember { mutableStateOf(false) }
+    var showSarvamKey by remember { mutableStateOf(false) }
 
     fun hasPerm(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
     val micOk = refreshKey >= 0 && hasPerm(Manifest.permission.RECORD_AUDIO)
@@ -182,7 +187,9 @@ fun StudioScreen(
                 Text("Preview Voice & Mood", style = MaterialTheme.typography.labelMedium, color = VaaniColors.Taupe)
                 if (!voiceStatus.isNullOrBlank()) {
                     Spacer(Modifier.height(4.dp))
-                    val isPlayingCute = voiceStatus.startsWith("Playing: ElevenLabs") || voiceStatus.startsWith("Playing: Gemini")
+                    val isPlayingCute = voiceStatus.startsWith("Playing: Sarvam") ||
+                        voiceStatus.startsWith("Playing: ElevenLabs") ||
+                        voiceStatus.startsWith("Playing: Gemini")
                     Text(
                         text = voiceStatus,
                         style = MaterialTheme.typography.labelSmall,
@@ -206,7 +213,7 @@ fun StudioScreen(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(VaaniColors.SurfaceElevated)
                                 .border(1.dp, VaaniColors.Border, RoundedCornerShape(10.dp))
-                                .clickable { onTestMood(mood) }
+                                .springClickable { onTestMood(mood) }
                                 .padding(vertical = 8.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
@@ -421,9 +428,9 @@ fun StudioScreen(
             }
         }
 
-        // ─── Cool App Color Themes & Cute Backgrounds ───────────────────
+        // ─── Cool App Color Themes (Light + Dark) & Cute Backgrounds ────
         item {
-            SectionLabel("COLOR THEME")
+            SectionLabel("COLOR THEME (LIGHT & DARK)")
             Spacer(Modifier.height(8.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -436,11 +443,11 @@ fun StudioScreen(
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(theme.surfaceHex))
                             .border(
-                                width = if (selected) 1.6.dp else 1.dp,
+                                width = if (selected) 1.8.dp else 1.dp,
                                 color = if (selected) Color(theme.accentHex) else Color(theme.borderHex),
                                 shape = RoundedCornerShape(12.dp)
                             )
-                            .clickable { onSelectTheme(theme) }
+                            .springClickable { onSelectTheme(theme) }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -453,7 +460,7 @@ fun StudioScreen(
                         )
                         Spacer(Modifier.width(7.dp))
                         Text(
-                            theme.displayName,
+                            text = if (theme.isLight) "${theme.displayName} ☀" else theme.displayName,
                             style = MaterialTheme.typography.labelMedium,
                             color = Color(theme.primaryHex)
                         )
@@ -584,6 +591,62 @@ fun StudioScreen(
                         }
                     }
                 }
+            }
+            if (state.voiceEngine == VoiceEngine.SARVAM) {
+                Spacer(Modifier.height(10.dp))
+                Text("Real Indian Hindi Girl Voices", style = MaterialTheme.typography.labelSmall, color = VaaniColors.Muted)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SarvamVoice.entries.forEach { v ->
+                        val selected = v == state.sarvamVoice
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) VaaniColors.Bone else VaaniColors.SurfaceElevated)
+                                .border(1.dp, if (selected) VaaniColors.Bone else VaaniColors.Border, RoundedCornerShape(10.dp))
+                                .springClickable { onSelectSarvamVoice(v) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                v.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) VaaniColors.Surface else VaaniColors.Taupe
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = state.sarvamApiKey,
+                    onValueChange = onSarvamKeyChange,
+                    label = { Text("Sarvam AI API Key") },
+                    placeholder = { Text("sk_... / subscription key", color = VaaniColors.Muted) },
+                    supportingText = {
+                        val savedTag = if (state.sarvamApiKey.isNotBlank()) "Saved ✓ • " else ""
+                        Text(
+                            "${savedTag}India's #1 native Hindi TTS • Free credits: dashboard.sarvam.ai",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (state.sarvamApiKey.isNotBlank()) VaaniColors.Sage else VaaniColors.Muted
+                        )
+                    },
+                    singleLine = true,
+                    visualTransformation = if (showSarvamKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { showSarvamKey = !showSarvamKey }) {
+                            Icon(
+                                if (showSarvamKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = "Toggle key",
+                                tint = VaaniColors.Taupe
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = studioTextFieldColors()
+                )
             }
             if (state.voiceEngine == VoiceEngine.GEMINI_TTS) {
                 Spacer(Modifier.height(10.dp))

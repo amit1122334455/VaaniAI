@@ -251,6 +251,14 @@ object ToolRegistry {
                 ToolParam("message", "string", "Reply text to send.", required = true)
             ),
             requiresConfirmation = true
+        ),
+        ToolSpec(
+            name = "instagram_like_post",
+            description = "Fast one-step macro: double-tap the center of the current Instagram post or Reel to like it instantly."
+        ),
+        ToolSpec(
+            name = "instagram_next_reel",
+            description = "Fast one-step macro: swipe up smoothly to move to the next Instagram Reel or YouTube Short."
         )
     )
 
