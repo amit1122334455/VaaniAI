@@ -89,6 +89,27 @@ enum class ParticleStyle(val label: String) {
     OFF("Clean")
 }
 
+enum class BackgroundStyle(val label: String) {
+    CLEAN("Clean Matte"),
+    GLOW("Soft Glow"),
+    SAKURA("Sakura Drift"),
+    STARRY("Starry Night"),
+    VELVET("Velvet Fade")
+}
+
+enum class CharacterId(
+    val displayName: String,
+    val subtitle: String,
+    val tintHex: Long,
+    val tintAlpha: Float,
+    val isCeramicMascot: Boolean = false
+) {
+    BHUMIKA("Bhumika", "Warm Classic Anime", 0xFFD65C56, 0.0f),
+    ARIA("Aria", "Soft Sakura Anime", 0xFFE882A3, 0.14f),
+    MEERA("Meera", "Calm Twilight Anime", 0xFF8B9FE8, 0.14f),
+    KIRA("Kira", "Cute 3D Ceramic Bot", 0xFFE6E3DC, 0.0f, isCeramicMascot = true)
+}
+
 enum class GeminiVoice(val apiName: String, val label: String) {
     LEDA("Leda", "Leda (Youthful & Cute)"),
     AOEDE("Aoede", "Aoede (Warm & Breezy)"),

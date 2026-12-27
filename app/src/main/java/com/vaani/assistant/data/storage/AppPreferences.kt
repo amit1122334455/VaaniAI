@@ -7,7 +7,9 @@ import com.vaani.assistant.data.model.AppThemeId
 import com.vaani.assistant.data.model.AvatarFrame
 import com.vaani.assistant.data.model.AvatarMode
 import com.vaani.assistant.data.model.AvatarPose
+import com.vaani.assistant.data.model.BackgroundStyle
 import com.vaani.assistant.data.model.CameraFraming
+import com.vaani.assistant.data.model.CharacterId
 import com.vaani.assistant.data.model.GeminiVoice
 import com.vaani.assistant.data.model.ParticleStyle
 import com.vaani.assistant.data.model.VoiceEngine
@@ -185,6 +187,28 @@ class AppPreferences(private val context: Context) {
         }
         set(value) = prefs.edit().putString(KEY_PARTICLES, value.name).apply()
 
+    var backgroundStyle: BackgroundStyle
+        get() {
+            val raw = prefs.getString(KEY_BG_STYLE, BackgroundStyle.GLOW.name)
+            return BackgroundStyle.entries.firstOrNull { it.name == raw } ?: BackgroundStyle.GLOW
+        }
+        set(value) = prefs.edit().putString(KEY_BG_STYLE, value.name).apply()
+
+    var characterId: CharacterId
+        get() {
+            val raw = prefs.getString(KEY_CHARACTER, CharacterId.BHUMIKA.name)
+            return CharacterId.entries.firstOrNull { it.name == raw } ?: CharacterId.BHUMIKA
+        }
+        set(value) = prefs.edit().putString(KEY_CHARACTER, value.name).apply()
+
+    var continuousVoiceMode: Boolean
+        get() = prefs.getBoolean(KEY_CONTINUOUS_VOICE, true)
+        set(value) = prefs.edit().putBoolean(KEY_CONTINUOUS_VOICE, value).apply()
+
+    var onboardingDone: Boolean
+        get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+        set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, value).apply()
+
     companion object {
         private const val KEY_PROVIDER = "active_provider"
         private const val KEY_VOICE_ENGINE = "voice_engine"
@@ -206,6 +230,10 @@ class AppPreferences(private val context: Context) {
         private const val KEY_FRAMING = "camera_framing"
         private const val KEY_FRAME = "avatar_frame"
         private const val KEY_PARTICLES = "particle_style"
+        private const val KEY_BG_STYLE = "background_style"
+        private const val KEY_CHARACTER = "character_id"
+        private const val KEY_CONTINUOUS_VOICE = "continuous_voice_mode"
+        private const val KEY_ONBOARDING_DONE = "onboarding_done"
         // Default soft, warm, gentle ElevenLabs voice (user can swap anytime)
         const val DEFAULT_ELEVENLABS_VOICE = "EXAVITQu4vr4xnSDxMaL"
     }

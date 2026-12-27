@@ -60,7 +60,9 @@ import com.vaani.assistant.data.model.AvatarEmotion
 import com.vaani.assistant.data.model.AvatarFrame
 import com.vaani.assistant.data.model.AvatarMode
 import com.vaani.assistant.data.model.AvatarPose
+import com.vaani.assistant.data.model.BackgroundStyle
 import com.vaani.assistant.data.model.CameraFraming
+import com.vaani.assistant.data.model.CharacterId
 import com.vaani.assistant.data.model.ElevenVoicePreset
 import com.vaani.assistant.data.model.GeminiVoice
 import com.vaani.assistant.data.model.ParticleStyle
@@ -107,7 +109,10 @@ fun StudioScreen(
     onSelectPose: (AvatarPose) -> Unit = {},
     onSelectFraming: (CameraFraming) -> Unit = {},
     onSelectFrame: (AvatarFrame) -> Unit = {},
-    onSelectParticles: (ParticleStyle) -> Unit = {}
+    onSelectParticles: (ParticleStyle) -> Unit = {},
+    onSelectBackground: (BackgroundStyle) -> Unit = {},
+    onSelectCharacter: (CharacterId) -> Unit = {},
+    onContinuousModeChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     var showKey by remember { mutableStateOf(false) }
@@ -127,8 +132,7 @@ fun StudioScreen(
 
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
-            .background(VaaniColors.Background),
+            .fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -169,6 +173,7 @@ fun StudioScreen(
                         frameStyle = state.avatarFrame,
                         particleStyle = state.particleStyle,
                         pose = state.avatarPose,
+                        characterId = state.characterId,
                         size = 152.dp,
                         onTap = { onTestMood(AvatarEmotion.LAUGH) },
                         onDoubleTap = { onTestMood(AvatarEmotion.SHY) }
@@ -210,6 +215,31 @@ fun StudioScreen(
                             Spacer(Modifier.width(4.dp))
                             Text(label, style = MaterialTheme.typography.labelSmall, color = VaaniColors.Bone)
                         }
+                    }
+                }
+            }
+        }
+
+        // ─── 4 Selectable Characters ────────────────────────────────────
+        item {
+            SectionLabel("CHOOSE CHARACTER (4 OPTIONS)")
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CharacterId.entries.forEach { ch ->
+                    val selected = state.avatarMode == AvatarMode.ANIME_2D && ch == state.characterId
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) VaaniColors.DustyRedSoft else VaaniColors.SurfaceElevated)
+                            .border(1.dp, if (selected) VaaniColors.DustyRed else VaaniColors.Border, RoundedCornerShape(12.dp))
+                            .clickable { onSelectCharacter(ch) }
+                            .padding(horizontal = 13.dp, vertical = 9.dp)
+                    ) {
+                        Text(ch.displayName, style = MaterialTheme.typography.labelMedium, color = VaaniColors.Bone)
+                        Text(ch.subtitle, style = MaterialTheme.typography.labelSmall, color = VaaniColors.Muted)
                     }
                 }
             }
@@ -391,7 +421,7 @@ fun StudioScreen(
             }
         }
 
-        // ─── Cool App Color Themes ──────────────────────────────────────
+        // ─── Cool App Color Themes & Cute Backgrounds ───────────────────
         item {
             SectionLabel("COLOR THEME")
             Spacer(Modifier.height(8.dp))
@@ -427,6 +457,27 @@ fun StudioScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = Color(theme.primaryHex)
                         )
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("Cute Background Style", style = MaterialTheme.typography.labelSmall, color = VaaniColors.Muted)
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BackgroundStyle.entries.forEach { bg ->
+                    val selected = bg == state.backgroundStyle
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) VaaniColors.Bone else VaaniColors.SurfaceElevated)
+                            .border(1.dp, if (selected) VaaniColors.Bone else VaaniColors.Border, RoundedCornerShape(10.dp))
+                            .clickable { onSelectBackground(bg) }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(bg.label, style = MaterialTheme.typography.labelMedium, color = if (selected) VaaniColors.Background else VaaniColors.Taupe)
                     }
                 }
             }
@@ -683,6 +734,7 @@ fun StudioScreen(
             SectionLabel("BEHAVIOR")
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                StudioToggle("Hands-free continuous chat", "Jawab ke baad mic apne aap phir khulega", state.continuousVoiceMode, onContinuousModeChange)
                 StudioToggle("Sweet & shy best-friend mood", "Hansi, muskaan aur sharmile reactions", state.cutePersonality, onCutePersonalityChange)
                 StudioToggle("Auto-speak replies", "Expressive voice mein jawab sunayegi", state.autoSpeak, onAutoSpeakChange)
                 StudioToggle("Confirm calls & replies", "Call / WhatsApp / SMS se pehle poochhegi", state.confirmSensitive, onConfirmSensitiveChange)
@@ -702,6 +754,56 @@ fun StudioScreen(
         // ─── Permissions & Phase 2 Services ─────────────────────────────
         item {
             SectionLabel("PERMISSIONS & PHASE 2 CONTROL")
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(VaaniColors.Bone)
+                        .clickable {
+                            val perms = buildList {
+                                add(Manifest.permission.RECORD_AUDIO)
+                                add(Manifest.permission.READ_CONTACTS)
+                                add(Manifest.permission.CALL_PHONE)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    add(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }.toTypedArray()
+                            onRequestRuntimePermissions(perms)
+                        }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Allow Basic (1 Tap)", style = MaterialTheme.typography.labelMedium, color = VaaniColors.Background)
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(VaaniColors.SurfaceElevated)
+                        .border(1.dp, VaaniColors.Border, RoundedCornerShape(10.dp))
+                        .clickable {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("App Info (Unlock)", style = MaterialTheme.typography.labelMedium, color = VaaniColors.Bone)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Android 13+ tip: Accessibility/Notification greyed out ho toh 'App Info (Unlock)' → upar 3 dots → Allow restricted settings!",
+                style = MaterialTheme.typography.labelSmall,
+                color = VaaniColors.Muted
+            )
             Spacer(Modifier.height(8.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 StudioPermissionRow("Screen Control (Accessibility)", "WhatsApp/Insta tap, like, scroll & type", accessOk, "Open") {

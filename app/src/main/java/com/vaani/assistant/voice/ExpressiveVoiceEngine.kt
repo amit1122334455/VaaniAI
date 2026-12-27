@@ -49,8 +49,9 @@ class ExpressiveVoiceEngine(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val http = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(35, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .connectionPool(okhttp3.ConnectionPool(5, 3, TimeUnit.MINUTES))
         .build()
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
@@ -351,22 +352,22 @@ class ExpressiveVoiceEngine(
         errors: MutableList<String>
     ): Boolean {
         var lastError = "ElevenLabs failed"
-        // Tuned for soft, gentle, warm, shy human delivery (never shouty or theatrical!)
+        // Soft, warm, gentle & responsive human delivery (fast latency + never shouty!)
         val (stability, style, speed) = when (emotion) {
-            AvatarEmotion.SHY -> Triple(0.68, 0.12, 0.88)
-            AvatarEmotion.LOVE -> Triple(0.66, 0.15, 0.90)
-            AvatarEmotion.SLEEPY -> Triple(0.76, 0.08, 0.85)
-            AvatarEmotion.SAD -> Triple(0.68, 0.12, 0.88)
-            AvatarEmotion.LAUGH -> Triple(0.54, 0.22, 0.96)
-            AvatarEmotion.HAPPY -> Triple(0.60, 0.16, 0.94)
-            AvatarEmotion.SURPRISED -> Triple(0.52, 0.20, 0.96)
-            else -> Triple(0.64, 0.14, 0.92)
+            AvatarEmotion.SHY -> Triple(0.68, 0.14, 0.94)
+            AvatarEmotion.LOVE -> Triple(0.66, 0.16, 0.96)
+            AvatarEmotion.SLEEPY -> Triple(0.74, 0.10, 0.92)
+            AvatarEmotion.SAD -> Triple(0.66, 0.14, 0.95)
+            AvatarEmotion.LAUGH -> Triple(0.56, 0.22, 1.00)
+            AvatarEmotion.HAPPY -> Triple(0.62, 0.16, 0.99)
+            AvatarEmotion.SURPRISED -> Triple(0.55, 0.20, 1.00)
+            else -> Triple(0.65, 0.14, 0.97)
         }
 
         // Candidate voice IDs: user's chosen preset first, then query account's actual allowed voices if rejected
         val voiceCandidates = mutableListOf(preferences.elevenLabsVoiceId)
-        // Prefer eleven_multilingual_v2 for softer, warmer, natural Hindi/Hinglish inflection
-        val modelCandidates = listOf("eleven_multilingual_v2", "eleven_flash_v2_5", "eleven_turbo_v2_5")
+        // Prefer ultra-low-latency eleven_flash_v2_5 FIRST (~5x faster replies, native language_code="hi"!)
+        val modelCandidates = listOf("eleven_flash_v2_5", "eleven_multilingual_v2", "eleven_turbo_v2_5")
 
         var attemptedAccountLookup = false
         var voiceIdx = 0
@@ -596,5 +597,6 @@ class ExpressiveVoiceEngine(
         .replace(Regex("!+"), ".")
         .replace(Regex("\\s+"), " ")
         .trim()
-        .take(480)
+        // Shorter trim keeps voice snappy & natural (fast generation, saves free credits too!)
+        .take(320)
 }

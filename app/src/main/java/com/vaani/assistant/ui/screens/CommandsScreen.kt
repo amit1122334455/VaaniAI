@@ -57,8 +57,7 @@ fun CommandsScreen(
 
     LazyColumn(
         modifier = Modifier
-            .fillMaxSize()
-            .background(VaaniColors.Background),
+            .fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {

@@ -97,6 +97,7 @@ import com.vaani.assistant.data.model.MessageRole
 import com.vaani.assistant.data.model.PendingConfirmation
 import com.vaani.assistant.data.model.ToolActionRecord
 import com.vaani.assistant.data.model.VoicePhase
+import com.vaani.assistant.ui.components.CuteAmbientBackground
 import com.vaani.assistant.ui.components.MiniWaveBars
 import com.vaani.assistant.ui.components.VaaniAvatar3D
 import com.vaani.assistant.ui.components.VoiceOrb
@@ -104,6 +105,7 @@ import com.vaani.assistant.ui.components.VrmAvatarView
 import com.vaani.assistant.ui.screens.CommandsScreen
 import com.vaani.assistant.ui.screens.MemoryScreen
 import com.vaani.assistant.ui.screens.StudioScreen
+import com.vaani.assistant.ui.screens.WelcomeOverlay
 import com.vaani.assistant.ui.theme.VaaniColors
 import com.vaani.assistant.ui.theme.VaaniTheme
 
@@ -141,6 +143,7 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
     val rmsLevel by vm.voiceManager.rmsLevel.collectAsState()
     val speechAmp by vm.voiceManager.speechAmplitude.collectAsState()
     val voiceStatus by vm.voiceManager.voiceStatus.collectAsState()
+    val handsFreeActive by vm.handsFreeActive.collectAsState()
     val statusHint by vm.statusHint.collectAsState()
     val pendingConfirm by vm.pendingConfirmation.collectAsState()
     val settings by vm.settings.collectAsState()
@@ -194,16 +197,30 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
         }
     }
 
+    if (!settings.onboardingDone) {
+        WelcomeOverlay(
+            selectedCharacter = settings.characterId,
+            selectedTheme = settings.appTheme,
+            backgroundStyle = settings.backgroundStyle,
+            onSelectCharacter = vm::selectCharacter,
+            onSelectTheme = vm::selectAppTheme,
+            onRequestPermissions = { perms -> multiPermLauncher.launch(perms) },
+            onStart = vm::completeOnboarding
+        )
+        return
+    }
+
     val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(VaaniColors.Background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        CuteAmbientBackground(style = settings.backgroundStyle)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
         // ─── Active Screen with Smooth Crossfade ────────────────────────
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             Crossfade(
@@ -222,6 +239,7 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         statusHint = statusHint,
                         pendingConfirm = pendingConfirm,
                         settings = settings,
+                        handsFreeActive = handsFreeActive,
                         customVrmFile = vm.customVrmFile,
                         imeOpen = imeOpen,
                         onClearChat = vm::clearChat,
@@ -293,7 +311,10 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         onSelectPose = vm::selectAvatarPose,
                         onSelectFraming = vm::selectCameraFraming,
                         onSelectFrame = vm::selectAvatarFrame,
-                        onSelectParticles = vm::selectParticleStyle
+                        onSelectParticles = vm::selectParticleStyle,
+                        onSelectBackground = vm::selectBackgroundStyle,
+                        onSelectCharacter = vm::selectCharacter,
+                        onContinuousModeChange = vm::updateContinuousVoiceMode
                     )
                 }
             }
@@ -303,6 +324,7 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
         AnimatedVisibility(visible = !imeOpen, enter = fadeIn(), exit = fadeOut()) {
             VaaniBottomNavBar(
                 currentTab = currentTab,
+                companionLabel = settings.characterId.displayName,
                 onSelect = { tab ->
                     if (tab != currentTab) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -313,11 +335,13 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
             )
         }
     }
+    }
 }
 
 @Composable
 private fun VaaniBottomNavBar(
     currentTab: AppTab,
+    companionLabel: String = "Bhumika",
     onSelect: (AppTab) -> Unit
 ) {
     Row(
@@ -352,7 +376,7 @@ private fun VaaniBottomNavBar(
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = tab.label,
+                    text = if (tab == AppTab.COMPANION) companionLabel else tab.label,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                     ),
@@ -375,6 +399,7 @@ private fun CompanionTabContent(
     statusHint: String?,
     pendingConfirm: PendingConfirmation?,
     settings: SettingsUiState,
+    handsFreeActive: Boolean = false,
     customVrmFile: java.io.File,
     imeOpen: Boolean,
     onClearChat: () -> Unit,
@@ -480,6 +505,7 @@ private fun CompanionTabContent(
                     frameStyle = settings.avatarFrame,
                     particleStyle = settings.particleStyle,
                     pose = settings.avatarPose,
+                    characterId = settings.characterId,
                     size = avatarSize,
                     onTap = onAvatarTap,
                     onDoubleTap = onAvatarDoubleTap
@@ -494,11 +520,13 @@ private fun CompanionTabContent(
                     AvatarEmotion.THINKING -> VaaniColors.Ochre
                     else -> VaaniColors.Taupe
                 }
-                val moodLabel = when (voicePhase) {
-                    VoicePhase.LISTENING -> "Listening"
-                    VoicePhase.THINKING -> "Thinking"
-                    VoicePhase.SPEAKING -> currentEmotion.label
-                    VoicePhase.IDLE -> currentEmotion.label
+                val moodLabel = when {
+                    handsFreeActive && voicePhase == VoicePhase.LISTENING -> "Hands-Free • Listening"
+                    handsFreeActive && voicePhase == VoicePhase.SPEAKING -> "Hands-Free • ${currentEmotion.label}"
+                    voicePhase == VoicePhase.LISTENING -> "Listening"
+                    voicePhase == VoicePhase.THINKING -> "Thinking"
+                    voicePhase == VoicePhase.SPEAKING -> currentEmotion.label
+                    else -> currentEmotion.label
                 }
                 Box(
                     modifier = Modifier

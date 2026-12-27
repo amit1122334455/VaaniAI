@@ -174,6 +174,7 @@ private fun OverlayAssistantSheet(
                 frameStyle = settings.avatarFrame,
                 particleStyle = settings.particleStyle,
                 pose = settings.avatarPose,
+                characterId = settings.characterId,
                 size = 132.dp,
                 onTap = { vm.onAvatarTap() },
                 onDoubleTap = { vm.onAvatarDoubleTap() }

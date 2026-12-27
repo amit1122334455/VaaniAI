@@ -6,4 +6,9 @@
     <path
         android:fillColor="#0B0C0E"
         android:pathData="M0,0h108v108h-108z" />
+    <!-- Subtle editorial concentric halo -->
+    <path
+        android:strokeColor="#1F222A"
+        android:strokeWidth="1.2"
+        android:pathData="M54,18a36,36 0 1,0 0,72a36,36 0 1,0 0,-72z" />
 </vector>

@@ -13,7 +13,9 @@ import com.vaani.assistant.data.model.AvatarEmotion
 import com.vaani.assistant.data.model.AvatarFrame
 import com.vaani.assistant.data.model.AvatarMode
 import com.vaani.assistant.data.model.AvatarPose
+import com.vaani.assistant.data.model.BackgroundStyle
 import com.vaani.assistant.data.model.CameraFraming
+import com.vaani.assistant.data.model.CharacterId
 import com.vaani.assistant.data.model.ChatMessage
 import com.vaani.assistant.data.model.GeminiVoice
 import com.vaani.assistant.data.model.MemoryFact
@@ -61,7 +63,11 @@ data class SettingsUiState(
     val avatarPose: AvatarPose = AvatarPose.NATURAL,
     val cameraFraming: CameraFraming = CameraFraming.BUST,
     val avatarFrame: AvatarFrame = AvatarFrame.CIRCLE,
-    val particleStyle: ParticleStyle = ParticleStyle.AUTO
+    val particleStyle: ParticleStyle = ParticleStyle.AUTO,
+    val backgroundStyle: BackgroundStyle = BackgroundStyle.GLOW,
+    val characterId: CharacterId = CharacterId.BHUMIKA,
+    val continuousVoiceMode: Boolean = true,
+    val onboardingDone: Boolean = false
 )
 
 class AssistantViewModel(application: Application) : AndroidViewModel(application) {
@@ -102,18 +108,60 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val _vrmVersion = MutableStateFlow(0)
     val customVrmFile get() = prefs.customVrmFile
 
+    // Continuous hands-free voice loop state (no need to tap mic every turn!)
+    private var continuousSessionActive = false
+    private var consecutiveVoiceMisses = 0
+    private var awaitingAutoListen = false
+
+    private val _handsFreeActive = MutableStateFlow(false)
+    val handsFreeActive: StateFlow<Boolean> = _handsFreeActive.asStateFlow()
+
     private val _settings = MutableStateFlow(readSettings())
     val settings: StateFlow<SettingsUiState> = _settings.asStateFlow()
 
     init {
         voiceManager.onFinalResult = { spoken ->
+            consecutiveVoiceMisses = 0
             viewModelScope.launch {
-                submitUserMessage(spoken)
+                submitUserMessage(spoken, fromVoice = true)
             }
         }
         voiceManager.onError = { err ->
+            val isSilence = err.contains("Sunai nahi", true) || err.contains("detect nahi", true)
+            if (continuousSessionActive && isSilence) {
+                consecutiveVoiceMisses++
+                if (consecutiveVoiceMisses < 2) {
+                    viewModelScope.launch {
+                        delay(350L)
+                        if (continuousSessionActive && _voicePhase.value == VoicePhase.IDLE) {
+                            voiceManager.startListening(prefs.voiceLanguage.code)
+                        }
+                    }
+                    return@onError
+                } else {
+                    stopVoice()
+                }
+            } else if (!isSilence) {
+                stopVoice()
+            }
             _statusHint.value = err
             _currentEmotion.value = AvatarEmotion.CURIOUS
+        }
+
+        // Auto-reopen mic right after Bhumika finishes speaking in hands-free mode!
+        viewModelScope.launch {
+            voiceManager.isSpeaking.collect { speaking ->
+                if (!speaking && awaitingAutoListen) {
+                    awaitingAutoListen = false
+                    if (continuousSessionActive && prefs.continuousVoiceMode && _pendingConfirmation.value == null) {
+                        delay(420L)
+                        if (continuousSessionActive && !_isThinking.value && !voiceManager.isSpeaking.value) {
+                            _currentEmotion.value = AvatarEmotion.LISTENING
+                            voiceManager.startListening(prefs.voiceLanguage.code)
+                        }
+                    }
+                }
+            }
         }
 
         viewModelScope.launch {
@@ -136,11 +184,21 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun startVoice() {
         _statusHint.value = null
+        consecutiveVoiceMisses = 0
+        awaitingAutoListen = false
+        if (prefs.continuousVoiceMode) {
+            continuousSessionActive = true
+            _handsFreeActive.value = true
+        }
         _currentEmotion.value = AvatarEmotion.LISTENING
         voiceManager.startListening(prefs.voiceLanguage.code)
     }
 
     fun stopVoice() {
+        continuousSessionActive = false
+        awaitingAutoListen = false
+        consecutiveVoiceMisses = 0
+        _handsFreeActive.value = false
         voiceManager.stopListening()
         voiceManager.stopSpeaking()
         if (_currentEmotion.value == AvatarEmotion.LISTENING) {
@@ -317,7 +375,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun submitUserMessage(text: String) {
+    fun submitUserMessage(text: String, fromVoice: Boolean = false) {
         val clean = text.trim()
         if (clean.isEmpty()) return
 
@@ -362,7 +420,13 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             refreshLocalData()
 
             if (prefs.autoSpeak && response.reply.isNotBlank()) {
+                awaitingAutoListen = fromVoice && continuousSessionActive && prefs.continuousVoiceMode && response.pendingConfirmation == null
                 voiceManager.speak(response.reply, prefs.voiceLanguage.code, response.emotion)
+            } else if (fromVoice && continuousSessionActive && prefs.continuousVoiceMode && response.pendingConfirmation == null) {
+                delay(450L)
+                if (continuousSessionActive && !_isThinking.value) {
+                    voiceManager.startListening(prefs.voiceLanguage.code)
+                }
             }
         }
     }
@@ -588,6 +652,36 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _settings.value = readSettings()
     }
 
+    fun selectBackgroundStyle(style: BackgroundStyle) {
+        prefs.backgroundStyle = style
+        _settings.value = readSettings()
+    }
+
+    fun selectCharacter(character: CharacterId) {
+        prefs.characterId = character
+        prefs.assistantName = character.displayName
+        // Auto-switch off VRM if user taps one of the 4 built-in characters
+        if (prefs.avatarMode == AvatarMode.VRM_3D) {
+            prefs.avatarMode = AvatarMode.ANIME_2D
+        }
+        _settings.value = readSettings()
+    }
+
+    fun updateContinuousVoiceMode(enabled: Boolean) {
+        prefs.continuousVoiceMode = enabled
+        if (!enabled) {
+            continuousSessionActive = false
+            awaitingAutoListen = false
+            _handsFreeActive.value = false
+        }
+        _settings.value = readSettings()
+    }
+
+    fun completeOnboarding() {
+        prefs.onboardingDone = true
+        _settings.value = readSettings()
+    }
+
     private fun readSettings(): SettingsUiState {
         val provider = prefs.provider
         return SettingsUiState(
@@ -614,7 +708,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             avatarPose = prefs.avatarPose,
             cameraFraming = prefs.cameraFraming,
             avatarFrame = prefs.avatarFrame,
-            particleStyle = prefs.particleStyle
+            particleStyle = prefs.particleStyle,
+            backgroundStyle = prefs.backgroundStyle,
+            characterId = prefs.characterId,
+            continuousVoiceMode = prefs.continuousVoiceMode,
+            onboardingDone = prefs.onboardingDone
         )
     }
 

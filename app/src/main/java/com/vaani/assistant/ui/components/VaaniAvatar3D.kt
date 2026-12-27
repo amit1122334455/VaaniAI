@@ -46,6 +46,7 @@ import com.vaani.assistant.R
 import com.vaani.assistant.data.model.AvatarEmotion
 import com.vaani.assistant.data.model.AvatarFrame
 import com.vaani.assistant.data.model.AvatarPose
+import com.vaani.assistant.data.model.CharacterId
 import com.vaani.assistant.data.model.ParticleStyle
 import com.vaani.assistant.data.model.VoicePhase
 import com.vaani.assistant.ui.theme.VaaniColors
@@ -68,11 +69,25 @@ fun VaaniAvatar3D(
     frameStyle: AvatarFrame = AvatarFrame.CIRCLE,
     particleStyle: ParticleStyle = ParticleStyle.AUTO,
     pose: AvatarPose = AvatarPose.NATURAL,
+    characterId: CharacterId = CharacterId.BHUMIKA,
     size: Dp = 200.dp,
     onTap: () -> Unit = {},
     onDoubleTap: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    if (characterId.isCeramicMascot) {
+        KiraCeramicAvatar(
+            emotion = emotion,
+            voicePhase = voicePhase,
+            mouthAmplitude = mouthAmplitude,
+            listeningRms = listeningRms,
+            size = size,
+            onTap = onTap,
+            onDoubleTap = onDoubleTap,
+            modifier = modifier
+        )
+        return
+    }
     val infinite = rememberInfiniteTransition(label = "vaani_anime")
 
     // Organic gentle breathing
@@ -304,8 +319,11 @@ fun VaaniAvatar3D(
                 )
             }
 
-            // Layer 4: Soft Matte Vignette so portrait blends effortlessly into #0B0C0E
+            // Layer 4: Character soft color grade + Matte Vignette so portrait blends into background
             Canvas(modifier = Modifier.fillMaxSize()) {
+                if (characterId.tintAlpha > 0f) {
+                    drawRect(color = Color(characterId.tintHex).copy(alpha = characterId.tintAlpha))
+                }
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(Color.Transparent, Color.Transparent, VaaniColors.Background.copy(alpha = 0.48f)),

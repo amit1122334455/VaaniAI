@@ -3,18 +3,27 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#181B20"
-        android:pathData="M54,22a32,32 0 1,0 0,64a32,32 0 1,0 0,-64z" />
+    <!-- Modern floating sculptural arch/levitation emblem inspired by minimalist Antigravity geometry -->
     <path
         android:fillColor="#D65C56"
         android:fillAlpha="0.16"
-        android:pathData="M54,32a22,22 0 1,0 0,44a22,22 0 1,0 0,-44z" />
-    <path
-        android:strokeColor="#D65C56"
-        android:strokeWidth="1.5"
-        android:pathData="M54,32a22,22 0 1,0 0,44a22,22 0 1,0 0,-44z" />
+        android:pathData="M54,28a26,26 0 1,0 0,52a26,26 0 1,0 0,-52z" />
+    <!-- Sleek sweeping floating arc (stylized open 'B' / wing lift) -->
     <path
         android:fillColor="#E6E3DC"
-        android:pathData="M36,49h4v10h-4zM44,42h4v24h-4zM52,37h4v34h-4zM60,43h4v22h-4zM68,49h4v10h-4z" />
+        android:pathData="M34,70 C38,44 46,32 54,32 C62,32 70,44 74,70 L66,70 C63,53 58.5,41 54,41 C49.5,41 45,53 42,70 Z" />
+    <!-- Inner levitating pill core -->
+    <path
+        android:fillColor="#E6E3DC"
+        android:pathData="M48,59 C48,55.7 50.7,53 54,53 C57.3,53 60,55.7 60,59 C60,62.3 57.3,65 54,65 C50.7,65 48,62.3 48,59 Z" />
+    <!-- Floating dusty-red orbit spark dot -->
+    <path
+        android:fillColor="#D65C56"
+        android:pathData="M68,36a4.2,4.2 0 1,0 0,8.4a4.2,4.2 0 1,0 0,-8.4z" />
+    <!-- Delicate tilted orbital ring -->
+    <path
+        android:strokeColor="#B8B1A6"
+        android:strokeWidth="1.4"
+        android:strokeAlpha="0.55"
+        android:pathData="M28,60 C34,73 74,73 80,60" />
 </vector>

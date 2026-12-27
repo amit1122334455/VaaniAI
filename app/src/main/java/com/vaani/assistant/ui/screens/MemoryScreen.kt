@@ -64,7 +64,6 @@ fun MemoryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(VaaniColors.Background)
             .padding(horizontal = 18.dp, vertical = 14.dp)
     ) {
         Text("Notes & Memory", style = MaterialTheme.typography.headlineSmall)
