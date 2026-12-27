@@ -55,6 +55,7 @@ import androidx.core.content.ContextCompat
 import com.vaani.assistant.accessibility.VaaniAccessibilityService
 import com.vaani.assistant.data.model.AiProvider
 import com.vaani.assistant.data.model.AvatarEmotion
+import com.vaani.assistant.data.model.ElevenVoicePreset
 import com.vaani.assistant.data.model.GeminiVoice
 import com.vaani.assistant.data.model.VoiceEngine
 import com.vaani.assistant.data.model.VoiceLanguage
@@ -71,6 +72,7 @@ fun StudioScreen(
     previewEmotion: AvatarEmotion,
     previewVoicePhase: VoicePhase,
     previewMouthAmp: Float,
+    voiceStatus: String? = null,
     refreshKey: Int,
     onSelectProvider: (AiProvider) -> Unit,
     onApiKeyChange: (String) -> Unit,
@@ -137,6 +139,15 @@ fun StudioScreen(
                     onDoubleTap = { onTestMood(AvatarEmotion.SHY) }
                 )
                 Text("Preview Voice & Mood", style = MaterialTheme.typography.labelMedium, color = VaaniColors.Taupe)
+                if (!voiceStatus.isNullOrBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    val isPlayingCute = voiceStatus.startsWith("Playing: ElevenLabs") || voiceStatus.startsWith("Playing: Gemini")
+                    Text(
+                        text = voiceStatus,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isPlayingCute) VaaniColors.Sage else VaaniColors.Ochre
+                    )
+                }
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -203,10 +214,11 @@ fun StudioScreen(
                 label = { Text("${state.provider.displayName} API Key") },
                 placeholder = { Text(state.provider.keyHint, color = VaaniColors.Muted) },
                 supportingText = {
+                    val savedTag = if (state.apiKey.isNotBlank()) "Saved ✓ • " else ""
                     Text(
-                        "Local save only • Free key: ${state.provider.keyConsoleUrl}",
+                        "${savedTag}Local save only • Free key: ${state.provider.keyConsoleUrl}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = VaaniColors.Muted
+                        color = if (state.apiKey.isNotBlank()) VaaniColors.Sage else VaaniColors.Muted
                     )
                 },
                 singleLine = true,
@@ -296,11 +308,44 @@ fun StudioScreen(
             }
             if (state.voiceEngine == VoiceEngine.ELEVENLABS) {
                 Spacer(Modifier.height(10.dp))
+                Text("Cute Voice Presets", style = MaterialTheme.typography.labelSmall, color = VaaniColors.Muted)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ElevenVoicePreset.entries.forEach { preset ->
+                        val selected = preset.voiceId == state.elevenLabsVoiceId
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) VaaniColors.Bone else VaaniColors.SurfaceElevated)
+                                .border(1.dp, if (selected) VaaniColors.Bone else VaaniColors.Border, RoundedCornerShape(10.dp))
+                                .clickable { onElevenLabsVoiceIdChange(preset.voiceId) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                preset.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) VaaniColors.Background else VaaniColors.Taupe
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
                     value = state.elevenLabsApiKey,
                     onValueChange = onElevenLabsKeyChange,
                     label = { Text("ElevenLabs API Key") },
                     placeholder = { Text("sk_...", color = VaaniColors.Muted) },
+                    supportingText = {
+                        val savedTag = if (state.elevenLabsApiKey.isNotBlank()) "Saved ✓ • " else ""
+                        Text(
+                            "${savedTag}Free key: elevenlabs.io → Profile → API Keys (10k chars/month free)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (state.elevenLabsApiKey.isNotBlank()) VaaniColors.Sage else VaaniColors.Muted
+                        )
+                    },
                     singleLine = true,
                     visualTransformation = if (showElevenKey) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
@@ -320,7 +365,7 @@ fun StudioScreen(
                 OutlinedTextField(
                     value = state.elevenLabsVoiceId,
                     onValueChange = onElevenLabsVoiceIdChange,
-                    label = { Text("ElevenLabs Voice ID") },
+                    label = { Text("Custom Voice ID (Optional)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),

@@ -66,6 +66,9 @@ class ExpressiveVoiceEngine(
     private val _speechAmplitude = MutableStateFlow(0f)
     val speechAmplitude: StateFlow<Float> = _speechAmplitude.asStateFlow()
 
+    private val _voiceStatus = MutableStateFlow<String?>(null)
+    val voiceStatus: StateFlow<String?> = _voiceStatus.asStateFlow()
+
     init {
         androidTts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
@@ -102,17 +105,34 @@ class ExpressiveVoiceEngine(
 
             val played = when (engine) {
                 VoiceEngine.ELEVENLABS -> {
-                    (elevenKey.isNotBlank() && tryElevenLabs(clean, emotion, elevenKey)) ||
-                        (geminiKey.isNotBlank() && tryGeminiTts(clean, emotion, geminiKey))
+                    when {
+                        elevenKey.isNotBlank() && tryElevenLabs(clean, emotion, elevenKey) -> true
+                        geminiKey.isNotBlank() && tryGeminiTts(clean, emotion, geminiKey) -> true
+                        else -> false
+                    }
                 }
                 VoiceEngine.GEMINI_TTS -> {
-                    (geminiKey.isNotBlank() && tryGeminiTts(clean, emotion, geminiKey)) ||
-                        (elevenKey.isNotBlank() && tryElevenLabs(clean, emotion, elevenKey))
+                    when {
+                        geminiKey.isNotBlank() && tryGeminiTts(clean, emotion, geminiKey) -> true
+                        elevenKey.isNotBlank() && tryElevenLabs(clean, emotion, elevenKey) -> true
+                        else -> false
+                    }
                 }
-                VoiceEngine.ANDROID_TTS -> false
+                VoiceEngine.ANDROID_TTS -> {
+                    _voiceStatus.value = "Playing: Offline Android TTS"
+                    false
+                }
             }
 
             if (!played && isActive) {
+                if (_voiceStatus.value.isNullOrBlank() || _voiceStatus.value?.startsWith("Playing:") == true) {
+                    val hint = when {
+                        engine == VoiceEngine.ELEVENLABS && elevenKey.isBlank() -> "Add ElevenLabs API key for cute voice"
+                        engine == VoiceEngine.GEMINI_TTS && geminiKey.isBlank() -> "Add Gemini API key for cute voice"
+                        else -> "Using Offline Android TTS fallback"
+                    }
+                    _voiceStatus.value = "Fallback: $hint"
+                }
                 speakWithAndroidTts(clean, emotion, languageCode)
             }
         }
@@ -149,73 +169,100 @@ class ExpressiveVoiceEngine(
     // ─── Gemini 2.5 Native Expressive TTS (PCM 24kHz + True Lip-Sync) ───
 
     private suspend fun tryGeminiTts(text: String, emotion: AvatarEmotion, apiKey: String): Boolean {
-        val pcmPair = runCatching {
-            val stylePrompt = buildEmotionStylePrompt(emotion)
-            val prompt = "$stylePrompt\nSay this naturally: $text"
-            val voiceName = preferences.geminiVoice.apiName
+        val stylePrompt = buildEmotionStylePrompt(emotion)
+        val prompt = "$stylePrompt\nSay this naturally: $text"
+        val voiceName = preferences.geminiVoice.apiName
 
-            val body = JSONObject()
-                .put(
-                    "contents",
-                    JSONArray().put(
-                        JSONObject().put(
-                            "parts",
-                            JSONArray().put(JSONObject().put("text", prompt))
-                        )
+        val body = JSONObject()
+            .put(
+                "contents",
+                JSONArray().put(
+                    JSONObject().put(
+                        "parts",
+                        JSONArray().put(JSONObject().put("text", prompt))
                     )
                 )
-                .put(
-                    "generationConfig",
-                    JSONObject()
-                        .put("responseModalities", JSONArray().put("AUDIO"))
-                        .put(
-                            "speechConfig",
+            )
+            .put(
+                "generationConfig",
+                JSONObject()
+                    .put("responseModalities", JSONArray().put("AUDIO"))
+                    .put(
+                        "speechConfig",
+                        JSONObject().put(
+                            "voiceConfig",
                             JSONObject().put(
-                                "voiceConfig",
-                                JSONObject().put(
-                                    "prebuiltVoiceConfig",
-                                    JSONObject().put("voiceName", voiceName)
-                                )
+                                "prebuiltVoiceConfig",
+                                JSONObject().put("voiceName", voiceName)
                             )
                         )
-                )
+                    )
+            )
 
-            val url = "${AiProvider.GEMINI.baseUrl}/models/gemini-2.5-flash-preview-tts:generateContent?key=$apiKey"
-            val req = Request.Builder()
-                .url(url)
-                .post(body.toString().toRequestBody(jsonMedia))
-                .build()
+        // Try current & fallback Gemini TTS model identifiers with x-goog-api-key header (supports AQ. & AIza keys)
+        val modelsToTry = listOf(
+            "gemini-2.5-flash-tts",
+            "gemini-3.1-flash-tts",
+            "gemini-2.5-flash-preview-tts"
+        )
+        var lastError = "Gemini TTS failed"
 
-            http.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return@use null
-                val raw = res.body?.string().orEmpty()
-                val json = JSONObject(raw)
-                val candidates = json.optJSONArray("candidates") ?: return@use null
-                if (candidates.length() == 0) return@use null
-                val parts = candidates.getJSONObject(0)
-                    .optJSONObject("content")
-                    ?.optJSONArray("parts") ?: return@use null
+        for (modelId in modelsToTry) {
+            val pcmPair = runCatching {
+                val url = "${AiProvider.GEMINI.baseUrl}/models/$modelId:generateContent"
+                val req = Request.Builder()
+                    .url(url)
+                    .header("x-goog-api-key", apiKey)
+                    .post(body.toString().toRequestBody(jsonMedia))
+                    .build()
 
-                var audioDataBase64: String? = null
-                var mimeType = "audio/L16;rate=24000"
-                for (i in 0 until parts.length()) {
-                    val inline = parts.getJSONObject(i).optJSONObject("inlineData")
-                    if (inline != null) {
-                        audioDataBase64 = inline.optString("data")
-                        mimeType = inline.optString("mimeType", mimeType)
-                        break
+                http.newCall(req).execute().use { res ->
+                    val raw = res.body?.string().orEmpty()
+                    if (!res.isSuccessful) {
+                        val apiMsg = runCatching { JSONObject(raw).optJSONObject("error")?.optString("message") }.getOrNull()
+                        lastError = "Gemini HTTP ${res.code}${if (!apiMsg.isNullOrBlank()) ": ${apiMsg.take(60)}" else ""}"
+                        return@use null
                     }
+                    val json = JSONObject(raw)
+                    val candidates = json.optJSONArray("candidates") ?: return@use null
+                    if (candidates.length() == 0) return@use null
+                    val parts = candidates.getJSONObject(0)
+                        .optJSONObject("content")
+                        ?.optJSONArray("parts") ?: return@use null
+
+                    var audioDataBase64: String? = null
+                    var mimeType = "audio/L16;rate=24000"
+                    for (i in 0 until parts.length()) {
+                        val inline = parts.getJSONObject(i).optJSONObject("inlineData")
+                        if (inline != null) {
+                            audioDataBase64 = inline.optString("data")
+                            mimeType = inline.optString("mimeType", mimeType)
+                            break
+                        }
+                    }
+                    if (audioDataBase64.isNullOrBlank()) {
+                        lastError = "Gemini returned no audio data"
+                        return@use null
+                    }
+
+                    val pcmBytes = Base64.decode(audioDataBase64, Base64.DEFAULT)
+                    val sampleRate = Regex("rate=(\\d+)").find(mimeType)?.groupValues?.get(1)?.toIntOrNull() ?: 24000
+                    pcmBytes to sampleRate
                 }
-                if (audioDataBase64.isNullOrBlank()) return@use null
-
-                val pcmBytes = Base64.decode(audioDataBase64, Base64.DEFAULT)
-                val sampleRate = Regex("rate=(\\d+)").find(mimeType)?.groupValues?.get(1)?.toIntOrNull() ?: 24000
-                pcmBytes to sampleRate
+            }.getOrElse {
+                lastError = "Gemini error: ${it.message?.take(55) ?: "network"}"
+                null
             }
-        }.getOrNull() ?: return false
 
-        playPcmWithLipSync(pcmPair.first, pcmPair.second)
-        return true
+            if (pcmPair != null) {
+                _voiceStatus.value = "Playing: Gemini Cute Voice ($voiceName)"
+                playPcmWithLipSync(pcmPair.first, pcmPair.second)
+                return true
+            }
+        }
+
+        _voiceStatus.value = "Fallback ($lastError)"
+        return false
     }
 
     private suspend fun playPcmWithLipSync(pcmBytes: ByteArray, sampleRate: Int) {
@@ -289,17 +336,18 @@ class ExpressiveVoiceEngine(
     // ─── ElevenLabs Flash v2.5 (Optional Expressive Voice) ──────────────
 
     private suspend fun tryElevenLabs(text: String, emotion: AvatarEmotion, apiKey: String): Boolean {
+        var lastError = "ElevenLabs failed"
         val tempFile = runCatching {
             val voiceId = preferences.elevenLabsVoiceId
             val (stability, style) = when (emotion) {
-                AvatarEmotion.LAUGH -> 0.30 to 0.72
-                AvatarEmotion.SHY -> 0.38 to 0.62
-                AvatarEmotion.LOVE -> 0.40 to 0.65
-                AvatarEmotion.HAPPY -> 0.35 to 0.58
-                AvatarEmotion.SURPRISED -> 0.28 to 0.70
+                AvatarEmotion.LAUGH -> 0.28 to 0.72
+                AvatarEmotion.SHY -> 0.36 to 0.60
+                AvatarEmotion.LOVE -> 0.38 to 0.65
+                AvatarEmotion.HAPPY -> 0.34 to 0.56
+                AvatarEmotion.SURPRISED -> 0.26 to 0.70
                 AvatarEmotion.SLEEPY -> 0.62 to 0.25
-                AvatarEmotion.SAD -> 0.52 to 0.35
-                else -> 0.44 to 0.48
+                AvatarEmotion.SAD -> 0.50 to 0.35
+                else -> 0.42 to 0.48
             }
 
             val body = JSONObject()
@@ -323,16 +371,32 @@ class ExpressiveVoiceEngine(
                 .build()
 
             http.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return@use null
+                if (!res.isSuccessful) {
+                    val raw = res.body?.string().orEmpty()
+                    lastError = "ElevenLabs HTTP ${res.code}${if (raw.contains("quota", true)) " (quota over)" else ""}"
+                    return@use null
+                }
                 val bytes = res.body?.bytes() ?: return@use null
-                if (bytes.size < 512) return@use null
+                if (bytes.size < 512) {
+                    lastError = "ElevenLabs empty audio"
+                    return@use null
+                }
 
                 val file = File(context.cacheDir, "vaani_tts_${System.currentTimeMillis()}.mp3")
                 file.writeBytes(bytes)
                 file
             }
-        }.getOrNull() ?: return false
+        }.getOrElse {
+            lastError = "ElevenLabs error: ${it.message?.take(50) ?: "network"}"
+            null
+        }
 
+        if (tempFile == null) {
+            _voiceStatus.value = "Fallback ($lastError)"
+            return false
+        }
+
+        _voiceStatus.value = "Playing: ElevenLabs Cute Voice"
         playMp3File(tempFile)
         return true
     }

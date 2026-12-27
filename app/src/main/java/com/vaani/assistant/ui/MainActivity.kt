@@ -138,6 +138,7 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
     val partialText by vm.voiceManager.partialText.collectAsState()
     val rmsLevel by vm.voiceManager.rmsLevel.collectAsState()
     val speechAmp by vm.voiceManager.speechAmplitude.collectAsState()
+    val voiceStatus by vm.voiceManager.voiceStatus.collectAsState()
     val statusHint by vm.statusHint.collectAsState()
     val pendingConfirm by vm.pendingConfirmation.collectAsState()
     val settings by vm.settings.collectAsState()
@@ -257,6 +258,7 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         previewEmotion = currentEmotion,
                         previewVoicePhase = voicePhase,
                         previewMouthAmp = speechAmp,
+                        voiceStatus = voiceStatus,
                         refreshKey = permRefreshKey,
                         onSelectProvider = vm::selectProvider,
                         onApiKeyChange = vm::updateApiKey,

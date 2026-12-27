@@ -415,6 +415,9 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateElevenLabsKey(key: String) {
         prefs.elevenLabsApiKey = key
+        if (key.trim().isNotEmpty() && prefs.voiceEngine != VoiceEngine.ELEVENLABS) {
+            prefs.voiceEngine = VoiceEngine.ELEVENLABS
+        }
         _settings.value = readSettings()
     }
 

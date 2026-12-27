@@ -28,6 +28,7 @@ class VoiceManager(
 
     val isSpeaking: StateFlow<Boolean> = expressiveEngine.isSpeaking
     val speechAmplitude: StateFlow<Float> = expressiveEngine.speechAmplitude
+    val voiceStatus: StateFlow<String?> = expressiveEngine.voiceStatus
 
     private val _partialText = MutableStateFlow("")
     val partialText: StateFlow<String> = _partialText.asStateFlow()

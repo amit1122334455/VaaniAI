@@ -192,7 +192,8 @@ Rules:
         val actions = mutableListOf<ToolActionRecord>()
         val toolsArray = ToolRegistry.toGeminiToolsArray()
         val systemPrompt = buildSystemPrompt()
-        val endpoint = "${AiProvider.GEMINI.baseUrl}/models/$model:generateContent?key=$apiKey"
+        val endpoint = "${AiProvider.GEMINI.baseUrl}/models/$model:generateContent"
+        val authHeaders = mapOf("x-goog-api-key" to apiKey)
 
         repeat(12) {
             val bodyJson = JSONObject()
@@ -207,7 +208,7 @@ Rules:
                     JSONObject().put("temperature", 0.5).put("maxOutputTokens", 512)
                 )
 
-            val responseJson = postJson(endpoint, bodyJson, emptyMap())
+            val responseJson = postJson(endpoint, bodyJson, authHeaders)
             val candidates = responseJson.optJSONArray("candidates")
                 ?: throw IllegalStateException(extractApiError(responseJson))
             if (candidates.length() == 0) {

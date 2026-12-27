@@ -45,6 +45,13 @@ enum class GeminiVoice(val apiName: String, val label: String) {
     ZEPHYR("Zephyr", "Zephyr (Bright & Playful)")
 }
 
+enum class ElevenVoicePreset(val voiceId: String, val label: String) {
+    JESSICA("cgSgspJ2msm6clMCkdW9", "Jessica (Cute & Playful)"),
+    ARIA("9BWtsMINqrJLrRacOk9x", "Aria (Expressive & Sweet)"),
+    LAURA("FGY2WhTYpPnrIDTdsKH5", "Laura (Bright & Fun)"),
+    SARAH("EXAVITQu4vr4xnSDxMaL", "Sarah (Soft & Warm)")
+}
+
 enum class AvatarEmotion(val tag: String, val label: String) {
     IDLE("idle", "Calm"),
     HAPPY("happy", "Smiling"),
