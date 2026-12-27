@@ -200,7 +200,7 @@ class AppPreferences(private val context: Context) {
         private const val KEY_FRAMING = "camera_framing"
         private const val KEY_FRAME = "avatar_frame"
         private const val KEY_PARTICLES = "particle_style"
-        // Default warm friendly ElevenLabs premade voice (user can swap anytime)
-        const val DEFAULT_ELEVENLABS_VOICE = "cgSgspJ2msm6clMCkdW9"
+        // Default soft, warm, gentle ElevenLabs voice (user can swap anytime)
+        const val DEFAULT_ELEVENLABS_VOICE = "EXAVITQu4vr4xnSDxMaL"
     }
 }

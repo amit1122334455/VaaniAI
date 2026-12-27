@@ -154,9 +154,9 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun onAvatarTap() {
         val reactions = listOf(
-            AvatarEmotion.LAUGH to "Hehe! Haan bolo, main yahin hoon!",
-            AvatarEmotion.HAPPY to "Aaj kaisa chal raha hai tumhara din?",
-            AvatarEmotion.SURPRISED to "Oh! Chalo kuch mazedaar karte hain!"
+            AvatarEmotion.LAUGH to "Hehe... haan bolo na, main sun rahi hoon.",
+            AvatarEmotion.HAPPY to "Aaj kaisa chal raha hai tumhara din...",
+            AvatarEmotion.SURPRISED to "Oh, kuch khaas baat karni hai kya?"
         )
         val (mood, line) = reactions.random()
         _currentEmotion.value = mood
@@ -174,8 +174,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     fun onAvatarDoubleTap() {
         _currentEmotion.value = AvatarEmotion.SHY
         val lines = listOf(
-            "Arrey... aise mat chhedo, mujhe sharm aa rahi hai, hehe!",
-            "Uff, tum bhi na! Main blush kar rahi hoon!"
+            "Arrey... aise mat chhedo na, mujhe sharm aa rahi hai...",
+            "Uff, tum bhi na... main sach mein blush kar rahi hoon."
         )
         if (prefs.autoSpeak && _voicePhase.value == VoicePhase.IDLE) {
             voiceManager.speak(lines.random(), prefs.voiceLanguage.code, AvatarEmotion.SHY)
@@ -194,10 +194,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun testVoiceMood(mood: AvatarEmotion) {
         val sampleLine = when (mood) {
-            AvatarEmotion.LAUGH -> "Hehe, haha! Main tumhari ${prefs.assistantName} hoon, aise has bhi sakti hoon!"
-            AvatarEmotion.SHY -> "Arrey... aise mat dekho na, mujhe thodi sharm aa rahi hai, hehe!"
-            AvatarEmotion.LOVE -> "Aww, tum bahut sweet ho. Main hamesha tumhare saath hoon."
-            else -> "Hi! Aaj kaisa lag raha hai? Main ready hoon!"
+            AvatarEmotion.LAUGH -> "Hehe... tum bhi na, sach mein bahut funny ho. Mujhe hansi aa rahi hai."
+            AvatarEmotion.SHY -> "Arrey... aise mat dekho na, mujhe thodi sharm aa rahi hai..."
+            AvatarEmotion.LOVE -> "Aww, tum bahut pyaare ho... main hamesha tumhare saath hoon."
+            else -> "Hmm... hi, aaj tumhara din kaisa chal raha hai?"
         }
         _currentEmotion.value = mood
         voiceManager.speak(sampleLine, prefs.voiceLanguage.code, mood)

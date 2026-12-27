@@ -351,20 +351,22 @@ class ExpressiveVoiceEngine(
         errors: MutableList<String>
     ): Boolean {
         var lastError = "ElevenLabs failed"
-        val (stability, style) = when (emotion) {
-            AvatarEmotion.LAUGH -> 0.30 to 0.45
-            AvatarEmotion.SHY -> 0.38 to 0.35
-            AvatarEmotion.LOVE -> 0.40 to 0.38
-            AvatarEmotion.HAPPY -> 0.35 to 0.32
-            AvatarEmotion.SURPRISED -> 0.28 to 0.45
-            AvatarEmotion.SLEEPY -> 0.62 to 0.12
-            AvatarEmotion.SAD -> 0.50 to 0.18
-            else -> 0.42 to 0.25
+        // Tuned for soft, gentle, warm, shy human delivery (never shouty or theatrical!)
+        val (stability, style, speed) = when (emotion) {
+            AvatarEmotion.SHY -> Triple(0.68, 0.12, 0.88)
+            AvatarEmotion.LOVE -> Triple(0.66, 0.15, 0.90)
+            AvatarEmotion.SLEEPY -> Triple(0.76, 0.08, 0.85)
+            AvatarEmotion.SAD -> Triple(0.68, 0.12, 0.88)
+            AvatarEmotion.LAUGH -> Triple(0.54, 0.22, 0.96)
+            AvatarEmotion.HAPPY -> Triple(0.60, 0.16, 0.94)
+            AvatarEmotion.SURPRISED -> Triple(0.52, 0.20, 0.96)
+            else -> Triple(0.64, 0.14, 0.92)
         }
 
         // Candidate voice IDs: user's chosen preset first, then query account's actual allowed voices if rejected
         val voiceCandidates = mutableListOf(preferences.elevenLabsVoiceId)
-        val modelCandidates = listOf("eleven_flash_v2_5", "eleven_multilingual_v2", "eleven_turbo_v2_5")
+        // Prefer eleven_multilingual_v2 for softer, warmer, natural Hindi/Hinglish inflection
+        val modelCandidates = listOf("eleven_multilingual_v2", "eleven_flash_v2_5", "eleven_turbo_v2_5")
 
         var attemptedAccountLookup = false
         var voiceIdx = 0
@@ -377,7 +379,8 @@ class ExpressiveVoiceEngine(
                 val resPair = runCatching {
                     val voiceSettings = JSONObject()
                         .put("stability", stability)
-                        .put("similarity_boost", 0.78)
+                        .put("similarity_boost", 0.80)
+                        .put("speed", speed)
                         .put("use_speaker_boost", true)
                     if (modelId == "eleven_multilingual_v2") {
                         voiceSettings.put("style", style)
@@ -580,6 +583,8 @@ class ExpressiveVoiceEngine(
     private fun cleanForSpeech(text: String): String = text
         .replace(Regex("[*_`#>]"), "")
         .replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF]+"), "") // strip raw emoji surrogates
+        // Soften exclamation marks so TTS speaks warmly and gently instead of shouting
+        .replace(Regex("!+"), ".")
         .replace(Regex("\\s+"), " ")
         .trim()
         .take(480)
