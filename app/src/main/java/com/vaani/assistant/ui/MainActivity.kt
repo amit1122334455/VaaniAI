@@ -300,6 +300,20 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         imeOpen = imeOpen,
                         onClearChat = vm::clearChat,
                         onToggleLightDark = { vm.selectAppTheme(togglePairedTheme(settings.appTheme)) },
+                        onToggleLiveBubble = {
+                            if (settings.bubbleEnabled) {
+                                vm.setBubbleEnabled(false)
+                            } else if (!android.provider.Settings.canDrawOverlays(context)) {
+                                context.startActivity(
+                                    android.content.Intent(
+                                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        android.net.Uri.parse("package:${context.packageName}")
+                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            } else {
+                                vm.setBubbleEnabled(true)
+                            }
+                        },
                         onOpenStudio = { currentTab = AppTab.STUDIO },
                         onAvatarTap = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -537,6 +551,7 @@ private fun CompanionTabContent(
     imeOpen: Boolean,
     onClearChat: () -> Unit,
     onToggleLightDark: () -> Unit,
+    onToggleLiveBubble: () -> Unit,
     onOpenStudio: () -> Unit,
     onAvatarTap: () -> Unit,
     onAvatarDoubleTap: () -> Unit,
@@ -618,6 +633,38 @@ private fun CompanionTabContent(
                     )
                 }
             }
+
+            // 1-Tap Live Screen Agent Bubble Toggle
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (settings.bubbleEnabled) VaaniColors.SageSoft else VaaniColors.DustyRedSoft)
+                    .border(
+                        1.dp,
+                        (if (settings.bubbleEnabled) VaaniColors.Sage else VaaniColors.DustyRed).copy(alpha = 0.35f),
+                        RoundedCornerShape(12.dp)
+                    )
+                    .springClickable(onClick = onToggleLiveBubble)
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (settings.bubbleEnabled) VaaniColors.Sage else VaaniColors.DustyRed)
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = if (settings.bubbleEnabled) "Live ON" else "Live",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.2.sp
+                    ),
+                    color = if (settings.bubbleEnabled) VaaniColors.Sage else VaaniColors.DustyRed
+                )
+            }
+            Spacer(Modifier.width(8.dp))
 
             // 1-Tap Light / Dark Studio Theme Toggle
             Box(

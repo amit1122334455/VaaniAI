@@ -146,6 +146,10 @@ class PhoneToolExecutor(
                 "remember_fact" -> rememberFact(args.optString("fact"))
                 "copy_to_clipboard" -> copyToClipboard(args.optString("text"))
                 "calculate" -> calculate(args.optString("expression"))
+                "open_map_navigation" -> openMapNavigation(
+                    place = args.optString("place"),
+                    navigate = args.optBoolean("navigate", false)
+                )
                 else -> fail(toolName, "Unknown tool", "Tool '$toolName' is not implemented.")
             }
         }.getOrElse { ex ->
@@ -763,6 +767,42 @@ class PhoneToolExecutor(
             message = payload.optString("message"),
             payload = payload
         )
+    }
+
+    private fun openMapNavigation(place: String, navigate: Boolean): ToolExecutionResult {
+        val clean = place.trim()
+        if (clean.isEmpty()) return fail("open_map_navigation", "Open Map", "Place name is empty.")
+        val encoded = URLEncoder.encode(clean, "UTF-8")
+        val uri = if (navigate) {
+            Uri.parse("google.navigation:q=$encoded")
+        } else {
+            Uri.parse("geo:0,0?q=$encoded")
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+            setPackage("com.google.android.apps.maps")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launched = runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrElse {
+            runCatching {
+                context.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=$encoded"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                true
+            }.getOrDefault(false)
+        }
+        return if (launched) {
+            ok(
+                "open_map_navigation",
+                if (navigate) "Navigating → $clean" else "Map: $clean",
+                if (navigate) "Google Maps navigation start kar di: $clean." else "Google Maps par $clean khol diya."
+            )
+        } else {
+            fail("open_map_navigation", "Map failed", "Google Maps open nahi ho paya.")
+        }
     }
 
     // ─── Helpers ────────────────────────────────────────────────────────

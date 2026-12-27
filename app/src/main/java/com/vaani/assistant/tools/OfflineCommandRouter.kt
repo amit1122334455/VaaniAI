@@ -116,6 +116,19 @@ object OfflineCommandRouter {
             }
         }
 
+        // Maps / Navigation: "map patna", "navigate to delhi", "patna ka map lagao"
+        if (low.containsAny("map", "navigate", "route", "rasta", "रास्ता", "मैप")) {
+            val cleaned = low
+                .replace(Regex("(open|show|start|lagao|dikhao|kholo|ka|ki|ke|to|for|par|pe|map|maps|google|navigation|navigate|route|rasta|रास्ता|मैप|चलो)"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            if (cleaned.length >= 2) {
+                val nav = low.containsAny("navigate", "route", "rasta", "रास्ता")
+                val res = executor.execute("open_map_navigation", JSONObject().put("place", cleaned).put("navigate", nav))
+                return OfflineMatch(res.message, listOf(res.toActionRecord()))
+            }
+        }
+
         // Open app: "open youtube", "youtube kholo", "launch camera"
         val openPrefix = Regex("^(?:open|launch|start)\\s+([a-z0-9 .]+)$").find(low)
         val openSuffix = Regex("^([a-z0-9 .]+?)\\s+(?:kholo|khol do|open karo|chalu karo|खोलो)$").find(low)

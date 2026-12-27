@@ -10,7 +10,9 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.vaani.assistant.overlay.LiveAgentOverlayController
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -122,6 +124,8 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
 
         traverse(root, 0)
+        val shortApp = pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }.ifBlank { "screen" }
+        LiveAgentOverlayController.updateStep(this, "Reading $shortApp (${items.length} items)…")
         return JSONObject()
             .put("ok", true)
             .put("package", pkg)
@@ -155,13 +159,26 @@ class VaaniAccessibilityService : AccessibilityService() {
 
         if (node.isPassword) return failJson("Cannot interact with password fields.")
 
+        val label = node.text?.toString() ?: node.contentDescription?.toString() ?: targetText.ifBlank { "element" }
+        val targetRect = Rect()
+        node.getBoundsInScreen(targetRect)
+        if (targetRect.width() > 0 && targetRect.height() > 0) {
+            LiveAgentOverlayController.showTapRipple(
+                this,
+                targetRect.centerX().toFloat(),
+                targetRect.centerY().toFloat(),
+                "Tap: ${label.take(18)}"
+            )
+            LiveAgentOverlayController.updateStep(this, "Tapping '${label.take(24)}'…")
+            delay(130L)
+        }
+
         // Try direct ACTION_CLICK on node or nearest clickable ancestor
         var current: AccessibilityNodeInfo? = node
         var hops = 0
         while (current != null && hops < 5) {
             if (current.isClickable) {
                 if (current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    val label = node.text?.toString() ?: node.contentDescription?.toString() ?: targetText.ifBlank { "element" }
                     return okJson("Tapped '${label.take(40)}'.")
                 }
                 break
@@ -171,13 +188,10 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
 
         // Fallback: tap exact center coordinates with GestureDescription (works on custom Compose/IG icons!)
-        val rect = Rect()
-        node.getBoundsInScreen(rect)
-        if (rect.width() <= 0 || rect.height() <= 0) {
+        if (targetRect.width() <= 0 || targetRect.height() <= 0) {
             return failJson("Element bounds are empty.")
         }
-        val tapped = performTapGesture(rect.centerX().toFloat(), rect.centerY().toFloat())
-        val label = node.text?.toString() ?: node.contentDescription?.toString() ?: targetText.ifBlank { "element" }
+        val tapped = performTapGesture(targetRect.centerX().toFloat(), targetRect.centerY().toFloat())
         return if (tapped) okJson("Tapped '${label.take(40)}'.") else failJson("Tap gesture failed.")
     }
 
@@ -214,6 +228,14 @@ class VaaniAccessibilityService : AccessibilityService() {
         val rect = Rect()
         target.getBoundsInScreen(rect)
         if (rect.width() > 0 && rect.height() > 0) {
+            LiveAgentOverlayController.showTapRipple(
+                this,
+                rect.centerX().toFloat(),
+                rect.centerY().toFloat(),
+                "Type: ${text.take(14)}"
+            )
+            LiveAgentOverlayController.updateStep(this, "Typing \"${text.take(22)}\"…")
+            delay(130L)
             performTapGesture(rect.centerX().toFloat(), rect.centerY().toFloat())
         }
 
@@ -261,6 +283,9 @@ class VaaniAccessibilityService : AccessibilityService() {
         val x = (metrics.widthPixels * (xPct.coerceIn(5, 95) / 100f))
         val y = (metrics.heightPixels * (yPct.coerceIn(5, 95) / 100f))
 
+        LiveAgentOverlayController.showTapRipple(this, x, y, "Double Tap", doubleTap = true)
+        LiveAgentOverlayController.updateStep(this, "Double-tapping screen…")
+        delay(110L)
         val ok1 = performTapGesture(x, y, durationMs = 45L)
         kotlinx.coroutines.delay(95L)
         val ok2 = performTapGesture(x, y, durationMs = 45L)
@@ -291,6 +316,8 @@ class VaaniAccessibilityService : AccessibilityService() {
             "right" -> listOf(w * 0.18f, h * 0.5f, w * 0.82f, h * 0.5f)
             else -> listOf(w * 0.5f, h * 0.78f, w * 0.5f, h * 0.26f)
         }
+        LiveAgentOverlayController.showSwipeTrail(this, sx, sy, ex, ey, "Scroll $direction")
+        LiveAgentOverlayController.updateStep(this, "Scrolling $direction…")
         val path = Path().apply {
             moveTo(sx, sy)
             lineTo(ex, ey)

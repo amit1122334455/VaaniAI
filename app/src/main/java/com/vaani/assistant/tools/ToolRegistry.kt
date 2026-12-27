@@ -259,6 +259,14 @@ object ToolRegistry {
         ToolSpec(
             name = "instagram_next_reel",
             description = "Fast one-step macro: swipe up smoothly to move to the next Instagram Reel or YouTube Short."
+        ),
+        ToolSpec(
+            name = "open_map_navigation",
+            description = "Open Google Maps to search a place or start live turn-by-turn navigation (e.g. 'Patna Junction', 'nearest hospital', 'Delhi').",
+            params = listOf(
+                ToolParam("place", "string", "Place, address, or landmark name to show on map.", required = true),
+                ToolParam("navigate", "boolean", "If true, starts turn-by-turn navigation directly. Default false (search/view on map).")
+            )
         )
     )
 

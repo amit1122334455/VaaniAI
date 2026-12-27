@@ -828,7 +828,7 @@ private fun StudioVoiceTab(
             StudioInsetDivider()
             InsetToggleRow("Confirm calls & replies", "Ask before calls, WA or SMS", state.confirmSensitive, onConfirmSensitiveChange)
             StudioInsetDivider()
-            InsetToggleRow("Floating bubble orb", "Draggable trigger over other apps", state.bubbleEnabled, onBubbleToggle)
+            InsetToggleRow("Live Screen Agent bubble", "Tap orb over any app for live voice & tap ripples", state.bubbleEnabled, onBubbleToggle)
         }
     }
 }

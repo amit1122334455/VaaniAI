@@ -51,7 +51,8 @@ class AgentOrchestrator(
 
     suspend fun processMessage(
         userText: String,
-        history: List<ChatMessage>
+        history: List<ChatMessage>,
+        onStepUpdate: ((String) -> Unit)? = null
     ): AgentResponse = withContext(Dispatchers.IO) {
         val cleanInput = userText.trim()
         if (cleanInput.isEmpty()) {
@@ -81,8 +82,8 @@ class AgentOrchestrator(
 
         val result = try {
             when (provider) {
-                AiProvider.GEMINI -> runGeminiLoop(cleanInput, history, apiKey, model)
-                AiProvider.GROQ, AiProvider.OPENROUTER -> runOpenAiLoop(provider, cleanInput, history, apiKey, model)
+                AiProvider.GEMINI -> runGeminiLoop(cleanInput, history, apiKey, model, onStepUpdate)
+                AiProvider.GROQ, AiProvider.OPENROUTER -> runOpenAiLoop(provider, cleanInput, history, apiKey, model, onStepUpdate)
             }
         } catch (e: IOException) {
             // Network down → graceful offline fallback
@@ -166,6 +167,7 @@ Rules:
   - To TYPE or COMMENT on WhatsApp/Instagram: first open/tap the chat or comment icon if needed, call `read_screen`, then call `type_text` (set `press_send=true` only when the user explicitly asked to send/post right now).
   - To browse feeds/Reels/chats, call `scroll_screen` (`down`, `up`, `left`, `right`).
   - To read or reply to incoming messages, use `read_notifications` and `reply_notification`.
+  - To show a location or start turn-by-turn directions, call `open_map_navigation` directly (`navigate=true` when the user wants directions/route).
 - Be honest about real limits: you NEVER touch OTP/password fields, lock screens, or banking/UPI/wallet apps.$memoryBlock
         """.trimIndent()
     }
@@ -176,7 +178,8 @@ Rules:
         userText: String,
         history: List<ChatMessage>,
         apiKey: String,
-        model: String
+        model: String,
+        onStepUpdate: ((String) -> Unit)? = null
     ): AgentResponse {
         val contents = JSONArray()
         for (msg in history.takeLast(12)) {
@@ -265,6 +268,7 @@ Rules:
                     )
                 }
 
+                onStepUpdate?.invoke(describeToolStep(name, args))
                 val result = toolExecutor.executeSuspend(name, args)
                 actions.add(result.toActionRecord())
                 responseParts.put(
@@ -294,7 +298,8 @@ Rules:
         userText: String,
         history: List<ChatMessage>,
         apiKey: String,
-        model: String
+        model: String,
+        onStepUpdate: ((String) -> Unit)? = null
     ): AgentResponse {
         val messages = JSONArray()
         messages.put(JSONObject().put("role", "system").put("content", buildSystemPrompt()))
@@ -368,6 +373,7 @@ Rules:
                     )
                 }
 
+                onStepUpdate?.invoke(describeToolStep(name, args))
                 val result = toolExecutor.executeSuspend(name, args)
                 actions.add(result.toActionRecord())
                 messages.put(
@@ -386,6 +392,20 @@ Rules:
             "Task complete ho gaya."
         }
         return AgentResponse(fallback, actions)
+    }
+
+    private fun describeToolStep(name: String, args: JSONObject): String = when (name) {
+        "open_app" -> "Opening ${args.optString("app_name")}…"
+        "read_screen" -> "Reading screen…"
+        "tap_element" -> "Tapping '${args.optString("target_text").ifBlank { "button" }.take(20)}'…"
+        "double_tap_screen", "instagram_like_post" -> "Liking post…"
+        "scroll_screen", "instagram_next_reel" -> "Scrolling ${args.optString("direction", "down")}…"
+        "type_text" -> "Typing \"${args.optString("text").take(20)}\"…"
+        "lookup_contact" -> "Searching contact '${args.optString("name")}'…"
+        "open_map_navigation" -> "Opening Maps: ${args.optString("place").take(22)}…"
+        "read_notifications" -> "Reading notifications…"
+        "global_action" -> "Doing ${args.optString("action")}…"
+        else -> "Running ${name.replace('_', ' ')}…"
     }
 
     // ─── HTTP Helper ────────────────────────────────────────────────────
