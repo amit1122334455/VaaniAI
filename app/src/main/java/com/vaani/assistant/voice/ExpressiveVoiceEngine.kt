@@ -102,19 +102,20 @@ class ExpressiveVoiceEngine(
             val engine = preferences.voiceEngine
             val geminiKey = preferences.getApiKey(AiProvider.GEMINI)
             val elevenKey = preferences.elevenLabsApiKey
+            val errors = mutableListOf<String>()
 
             val played = when (engine) {
                 VoiceEngine.ELEVENLABS -> {
                     when {
-                        elevenKey.isNotBlank() && tryElevenLabs(clean, emotion, elevenKey) -> true
-                        geminiKey.isNotBlank() && tryGeminiTts(clean, emotion, geminiKey) -> true
+                        elevenKey.isNotBlank() && tryElevenLabs(clean, emotion, elevenKey, errors) -> true
+                        geminiKey.isNotBlank() && tryGeminiTts(clean, emotion, geminiKey, errors) -> true
                         else -> false
                     }
                 }
                 VoiceEngine.GEMINI_TTS -> {
                     when {
-                        geminiKey.isNotBlank() && tryGeminiTts(clean, emotion, geminiKey) -> true
-                        elevenKey.isNotBlank() && tryElevenLabs(clean, emotion, elevenKey) -> true
+                        geminiKey.isNotBlank() && tryGeminiTts(clean, emotion, geminiKey, errors) -> true
+                        elevenKey.isNotBlank() && tryElevenLabs(clean, emotion, elevenKey, errors) -> true
                         else -> false
                     }
                 }
@@ -125,7 +126,10 @@ class ExpressiveVoiceEngine(
             }
 
             if (!played && isActive) {
-                if (_voiceStatus.value.isNullOrBlank() || _voiceStatus.value?.startsWith("Playing:") == true) {
+                if (errors.isNotEmpty()) {
+                    // Show PRIMARY engine's exact error first so nothing is hidden!
+                    _voiceStatus.value = "Fallback: ${errors.first()}"
+                } else {
                     val hint = when {
                         engine == VoiceEngine.ELEVENLABS && elevenKey.isBlank() -> "Add ElevenLabs API key for cute voice"
                         engine == VoiceEngine.GEMINI_TTS && geminiKey.isBlank() -> "Add Gemini API key for cute voice"
@@ -168,7 +172,12 @@ class ExpressiveVoiceEngine(
 
     // ─── Gemini 2.5 Native Expressive TTS (PCM 24kHz + True Lip-Sync) ───
 
-    private suspend fun tryGeminiTts(text: String, emotion: AvatarEmotion, apiKey: String): Boolean {
+    private suspend fun tryGeminiTts(
+        text: String,
+        emotion: AvatarEmotion,
+        apiKey: String,
+        errors: MutableList<String>
+    ): Boolean {
         val stylePrompt = buildEmotionStylePrompt(emotion)
         val prompt = "$stylePrompt\nSay this naturally: $text"
         val voiceName = preferences.geminiVoice.apiName
@@ -261,7 +270,7 @@ class ExpressiveVoiceEngine(
             }
         }
 
-        _voiceStatus.value = "Fallback ($lastError)"
+        errors.add(lastError)
         return false
     }
 
@@ -335,71 +344,141 @@ class ExpressiveVoiceEngine(
 
     // ─── ElevenLabs Flash v2.5 (Optional Expressive Voice) ──────────────
 
-    private suspend fun tryElevenLabs(text: String, emotion: AvatarEmotion, apiKey: String): Boolean {
+    private suspend fun tryElevenLabs(
+        text: String,
+        emotion: AvatarEmotion,
+        apiKey: String,
+        errors: MutableList<String>
+    ): Boolean {
         var lastError = "ElevenLabs failed"
-        val tempFile = runCatching {
-            val voiceId = preferences.elevenLabsVoiceId
-            val (stability, style) = when (emotion) {
-                AvatarEmotion.LAUGH -> 0.28 to 0.72
-                AvatarEmotion.SHY -> 0.36 to 0.60
-                AvatarEmotion.LOVE -> 0.38 to 0.65
-                AvatarEmotion.HAPPY -> 0.34 to 0.56
-                AvatarEmotion.SURPRISED -> 0.26 to 0.70
-                AvatarEmotion.SLEEPY -> 0.62 to 0.25
-                AvatarEmotion.SAD -> 0.50 to 0.35
-                else -> 0.42 to 0.48
-            }
+        val (stability, style) = when (emotion) {
+            AvatarEmotion.LAUGH -> 0.30 to 0.45
+            AvatarEmotion.SHY -> 0.38 to 0.35
+            AvatarEmotion.LOVE -> 0.40 to 0.38
+            AvatarEmotion.HAPPY -> 0.35 to 0.32
+            AvatarEmotion.SURPRISED -> 0.28 to 0.45
+            AvatarEmotion.SLEEPY -> 0.62 to 0.12
+            AvatarEmotion.SAD -> 0.50 to 0.18
+            else -> 0.42 to 0.25
+        }
 
-            val body = JSONObject()
-                .put("text", text)
-                .put("model_id", "eleven_flash_v2_5")
-                .put(
-                    "voice_settings",
-                    JSONObject()
+        // Candidate voice IDs: user's chosen preset first, then query account's actual allowed voices if rejected
+        val voiceCandidates = mutableListOf(preferences.elevenLabsVoiceId)
+        val modelCandidates = listOf("eleven_flash_v2_5", "eleven_multilingual_v2", "eleven_turbo_v2_5")
+
+        var attemptedAccountLookup = false
+        var voiceIdx = 0
+        while (voiceIdx < voiceCandidates.size) {
+            val voiceId = voiceCandidates[voiceIdx]
+            voiceIdx++
+            if (voiceId.isBlank()) continue
+
+            for (modelId in modelCandidates) {
+                val resPair = runCatching {
+                    val voiceSettings = JSONObject()
                         .put("stability", stability)
                         .put("similarity_boost", 0.78)
-                        .put("style", style)
                         .put("use_speaker_boost", true)
-                )
+                    if (modelId == "eleven_multilingual_v2") {
+                        voiceSettings.put("style", style)
+                    }
 
-            val url = "https://api.elevenlabs.io/v1/text-to-speech/$voiceId"
-            val req = Request.Builder()
-                .url(url)
-                .header("xi-api-key", apiKey)
-                .header("Accept", "audio/mpeg")
-                .post(body.toString().toRequestBody(jsonMedia))
-                .build()
+                    val body = JSONObject()
+                        .put("text", text)
+                        .put("model_id", modelId)
+                        .put("voice_settings", voiceSettings)
 
-            http.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) {
-                    val raw = res.body?.string().orEmpty()
-                    lastError = "ElevenLabs HTTP ${res.code}${if (raw.contains("quota", true)) " (quota over)" else ""}"
-                    return@use null
+                    val url = "https://api.elevenlabs.io/v1/text-to-speech/$voiceId"
+                    val req = Request.Builder()
+                        .url(url)
+                        .header("xi-api-key", apiKey)
+                        .header("Accept", "audio/mpeg")
+                        .post(body.toString().toRequestBody(jsonMedia))
+                        .build()
+
+                    http.newCall(req).execute().use { res ->
+                        if (res.isSuccessful) {
+                            val bytes = res.body?.bytes()
+                            if (bytes != null && bytes.size >= 512) {
+                                val file = File(context.cacheDir, "vaani_tts_${System.currentTimeMillis()}.mp3")
+                                file.writeBytes(bytes)
+                                return@use Triple(file, 200, "")
+                            }
+                            return@use Triple(null, 500, "Empty audio returned")
+                        }
+                        val raw = res.body?.string().orEmpty()
+                        val detailMsg = runCatching {
+                            val obj = JSONObject(raw)
+                            val detail = obj.opt("detail")
+                            when (detail) {
+                                is JSONObject -> detail.optString("message", detail.toString())
+                                is String -> detail
+                                else -> raw
+                            }
+                        }.getOrDefault(raw).take(75)
+                        Triple(null, res.code, detailMsg)
+                    }
+                }.getOrElse {
+                    Triple(null, -1, it.message?.take(60) ?: "network")
                 }
-                val bytes = res.body?.bytes() ?: return@use null
-                if (bytes.size < 512) {
-                    lastError = "ElevenLabs empty audio"
-                    return@use null
+
+                val file = resPair.first
+                if (file != null) {
+                    _voiceStatus.value = "Playing: ElevenLabs ($modelId)"
+                    playMp3File(file)
+                    return true
                 }
 
-                val file = File(context.cacheDir, "vaani_tts_${System.currentTimeMillis()}.mp3")
-                file.writeBytes(bytes)
-                file
+                val code = resPair.second
+                val msg = resPair.third
+                lastError = "ElevenLabs $code: $msg"
+
+                // If auth completely invalid (401) or out of credits (402 quota), stop burning requests
+                if (code == 401 || (code == 402 && msg.contains("quota", true))) {
+                    errors.add(lastError)
+                    return false
+                }
+                // If voice itself is forbidden/missing (402 free_users / 403 / 404), break to try another voice ID!
+                if (code == 402 || code == 403 || code == 404) {
+                    break
+                }
             }
-        }.getOrElse {
-            lastError = "ElevenLabs error: ${it.message?.take(50) ?: "network"}"
-            null
+
+            // Dynamically fetch allowed voices from user's own ElevenLabs account once!
+            if (!attemptedAccountLookup) {
+                attemptedAccountLookup = true
+                val discovered = fetchAllowedElevenLabsVoice(apiKey)
+                if (discovered != null && !voiceCandidates.contains(discovered)) {
+                    voiceCandidates.add(discovered)
+                }
+            }
         }
 
-        if (tempFile == null) {
-            _voiceStatus.value = "Fallback ($lastError)"
-            return false
-        }
-
-        _voiceStatus.value = "Playing: ElevenLabs Cute Voice"
-        playMp3File(tempFile)
-        return true
+        errors.add(lastError)
+        return false
     }
+
+    private fun fetchAllowedElevenLabsVoice(apiKey: String): String? = runCatching {
+        val req = Request.Builder()
+            .url("https://api.elevenlabs.io/v1/voices")
+            .header("xi-api-key", apiKey)
+            .get()
+            .build()
+        http.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) return@use null
+            val arr = JSONObject(res.body?.string().orEmpty()).optJSONArray("voices") ?: return@use null
+            var fallbackId: String? = null
+            for (i in 0 until arr.length()) {
+                val v = arr.getJSONObject(i)
+                val id = v.optString("voice_id")
+                if (id.isBlank()) continue
+                if (fallbackId == null) fallbackId = id
+                val gender = v.optJSONObject("labels")?.optString("gender")?.lowercase().orEmpty()
+                if (gender == "female") return@use id
+            }
+            fallbackId
+        }
+    }.getOrNull()
 
     private suspend fun playMp3File(file: File) {
         val player = MediaPlayer()
