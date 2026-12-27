@@ -125,7 +125,7 @@ class VaaniAccessibilityService : AccessibilityService() {
 
         traverse(root, 0)
         val shortApp = pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }.ifBlank { "screen" }
-        LiveAgentOverlayController.updateStep(this, "Reading $shortApp (${items.length} items)…")
+        LiveAgentOverlayController.updateStep(this, "Reading $shortApp (${items.length()} items)…")
         return JSONObject()
             .put("ok", true)
             .put("package", pkg)
