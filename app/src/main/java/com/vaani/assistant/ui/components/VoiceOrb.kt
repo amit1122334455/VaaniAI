@@ -32,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -42,7 +44,7 @@ import com.vaani.assistant.ui.theme.VaaniColors
 fun VoiceOrb(
     phase: VoicePhase,
     rmsLevel: Float,
-    size: Dp = 64.dp,
+    size: Dp = 48.dp,
     onClick: () -> Unit
 ) {
     val infinite = rememberInfiniteTransition(label = "orb")
@@ -50,7 +52,7 @@ fun VoiceOrb(
         initialValue = 1f,
         targetValue = 1.18f,
         animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
+            animation = tween(880, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulse"
@@ -65,33 +67,31 @@ fun VoiceOrb(
         VoicePhase.LISTENING -> VaaniColors.DustyRed
         VoicePhase.THINKING -> VaaniColors.Ochre
         VoicePhase.SPEAKING -> VaaniColors.Sage
-        VoicePhase.IDLE -> VaaniColors.Border
+        VoicePhase.IDLE -> VaaniColors.DustyRed
     }
 
-    val coreBg = when (phase) {
-        VoicePhase.LISTENING -> VaaniColors.DustyRed
-        VoicePhase.THINKING -> VaaniColors.SurfaceElevated
-        VoicePhase.SPEAKING -> VaaniColors.Sage
-        VoicePhase.IDLE -> VaaniColors.Bone
+    val coreBrush = when (phase) {
+        VoicePhase.LISTENING -> Brush.linearGradient(listOf(VaaniColors.DustyRed, VaaniColors.DustyRed.copy(alpha = 0.85f)))
+        VoicePhase.THINKING -> Brush.linearGradient(listOf(VaaniColors.Ochre, VaaniColors.Ochre.copy(alpha = 0.85f)))
+        VoicePhase.SPEAKING -> Brush.linearGradient(listOf(VaaniColors.Sage, VaaniColors.Sage.copy(alpha = 0.85f)))
+        VoicePhase.IDLE -> Brush.linearGradient(listOf(VaaniColors.Bone, VaaniColors.Bone.copy(alpha = 0.88f)))
     }
 
     val iconTint = when (phase) {
-        VoicePhase.LISTENING -> Color.White
-        VoicePhase.THINKING -> VaaniColors.Ochre
-        VoicePhase.SPEAKING -> Color.White
-        VoicePhase.IDLE -> VaaniColors.Surface
+        VoicePhase.IDLE -> if (VaaniColors.IsLight) Color.White else VaaniColors.Background
+        else -> Color.White
     }
 
     val ringScale = when (phase) {
         VoicePhase.LISTENING -> 1.06f + smoothRms * 0.34f
         VoicePhase.THINKING -> pulse
-        VoicePhase.SPEAKING -> 1.05f + (pulse - 1f) * 0.6f
+        VoicePhase.SPEAKING -> 1.05f + (pulse - 1f) * 0.55f
         VoicePhase.IDLE -> 1f
     }
 
     Box(
         modifier = Modifier
-            .size(size * 1.42f)
+            .size(size)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -102,24 +102,25 @@ fun VoiceOrb(
         if (phase != VoicePhase.IDLE) {
             Box(
                 modifier = Modifier
-                    .size(size * 1.08f)
+                    .size(size * 1.16f)
                     .scale(ringScale)
                     .clip(CircleShape)
-                    .background(ringColor.copy(alpha = 0.16f))
-                    .border(1.dp, ringColor.copy(alpha = 0.55f), CircleShape)
+                    .background(ringColor.copy(alpha = 0.22f))
+                    .border(1.2.dp, ringColor.copy(alpha = 0.55f), CircleShape)
             )
         }
 
         Box(
             modifier = Modifier
                 .size(size)
+                .shadow(
+                    elevation = 6.dp,
+                    shape = CircleShape,
+                    ambientColor = ringColor.copy(alpha = 0.25f),
+                    spotColor = ringColor.copy(alpha = 0.30f)
+                )
                 .clip(CircleShape)
-                .background(coreBg)
-                .border(
-                    width = 1.dp,
-                    color = if (phase == VoicePhase.IDLE) VaaniColors.Border else Color.Transparent,
-                    shape = CircleShape
-                ),
+                .background(coreBrush),
             contentAlignment = Alignment.Center
         ) {
             val icon = when (phase) {
@@ -132,7 +133,7 @@ fun VoiceOrb(
                 imageVector = icon,
                 contentDescription = "Voice action",
                 tint = iconTint,
-                modifier = Modifier.size(size * 0.42f)
+                modifier = Modifier.size(size * 0.44f)
             )
         }
     }

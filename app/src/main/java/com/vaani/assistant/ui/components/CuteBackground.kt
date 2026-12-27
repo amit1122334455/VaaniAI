@@ -1,5 +1,6 @@
 package com.vaani.assistant.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -17,24 +18,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import com.vaani.assistant.data.model.BackgroundStyle
 import com.vaani.assistant.ui.theme.VaaniColors
 import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Silky 60–120fps customizable ambient background layer.
- * Zero heavy bitmaps — pure GPU-accelerated Canvas gradients & subtle motion.
+ * Silky 60–120fps studio ambient background with animated theme transitions.
+ * Airy pastel mesh glows on Light Porcelain; atmospheric depth on Dark Studios.
  */
 @Composable
 fun CuteAmbientBackground(
     style: BackgroundStyle,
     modifier: Modifier = Modifier
 ) {
-    val bg = VaaniColors.Background
-    val accent = VaaniColors.DustyRed
+    val bg by animateColorAsState(VaaniColors.Background, tween(340), label = "bg_fade")
+    val accent by animateColorAsState(VaaniColors.DustyRed, tween(340), label = "accent_fade")
     val primary = VaaniColors.Bone
+    val isLight = VaaniColors.IsLight
 
     if (style == BackgroundStyle.CLEAN) {
         Box(modifier = modifier.fillMaxSize().background(bg))
@@ -46,7 +47,7 @@ fun CuteAmbientBackground(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(14000, easing = LinearEasing),
+            animation = tween(16000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "drift"
@@ -55,7 +56,7 @@ fun CuteAmbientBackground(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(4200, easing = FastOutSlowInEasing),
+            animation = tween(4800, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulse"
@@ -67,85 +68,84 @@ fun CuteAmbientBackground(
 
         when (style) {
             BackgroundStyle.GLOW -> {
+                val topAlpha = if (isLight) 0.11f + pulse * 0.03f else 0.16f + pulse * 0.05f
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(accent.copy(alpha = 0.14f + pulse * 0.05f), Color.Transparent),
-                        center = Offset(w * 0.5f, h * 0.24f),
-                        radius = w * 0.72f
+                        colors = listOf(accent.copy(alpha = topAlpha), Color.Transparent),
+                        center = Offset(w * 0.50f, h * 0.14f),
+                        radius = w * 0.85f
                     ),
-                    radius = w * 0.72f,
-                    center = Offset(w * 0.5f, h * 0.24f)
+                    radius = w * 0.85f,
+                    center = Offset(w * 0.50f, h * 0.14f)
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(primary.copy(alpha = 0.05f), Color.Transparent),
-                        center = Offset(w * 0.85f, h * 0.75f),
-                        radius = w * 0.55f
+                        colors = listOf(
+                            (if (isLight) Color(0xFF4A7FE0) else primary).copy(alpha = if (isLight) 0.055f else 0.05f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.90f, h * 0.78f),
+                        radius = w * 0.65f
                     ),
-                    radius = w * 0.55f,
-                    center = Offset(w * 0.85f, h * 0.75f)
+                    radius = w * 0.65f,
+                    center = Offset(w * 0.90f, h * 0.78f)
                 )
             }
             BackgroundStyle.VELVET -> {
                 drawRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            accent.copy(alpha = 0.18f),
+                            accent.copy(alpha = if (isLight) 0.12f else 0.18f),
                             bg,
-                            primary.copy(alpha = 0.05f),
+                            primary.copy(alpha = if (isLight) 0.03f else 0.05f),
                             bg
                         )
                     )
                 )
             }
-            BackgroundStyle.SAKURA -> {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFE882A3).copy(alpha = 0.13f), Color.Transparent),
-                        center = Offset(w * 0.5f, h * 0.20f),
-                        radius = w * 0.78f
-                    ),
-                    radius = w * 0.78f,
-                    center = Offset(w * 0.5f, h * 0.20f)
-                )
-                val petals = listOf(
-                    0.12f to 0.05f, 0.28f to 0.32f, 0.45f to 0.62f,
-                    0.67f to 0.18f, 0.82f to 0.54f, 0.91f to 0.78f,
-                    0.18f to 0.82f, 0.58f to 0.88f
-                )
-                petals.forEachIndexed { idx, (px, pyOffset) ->
-                    val y = ((pyOffset + drift * (0.7f + (idx % 3) * 0.15f)) % 1.05f) * h
-                    val x = w * px + sin((drift * 2f * PI + idx).toFloat()) * 22f
-                    val r = (4f + (idx % 3) * 1.8f).dp.toPx()
-                    drawCircle(
-                        color = Color(0xFFF2A7BF).copy(alpha = 0.22f + (idx % 2) * 0.10f),
-                        radius = r,
-                        center = Offset(x, y)
-                    )
-                }
-            }
             BackgroundStyle.STARRY -> {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(accent.copy(alpha = 0.11f), Color.Transparent),
-                        center = Offset(w * 0.5f, h * 0.22f),
-                        radius = w * 0.70f
+                        colors = listOf(accent.copy(alpha = if (isLight) 0.08f else 0.11f), Color.Transparent),
+                        center = Offset(w * 0.25f, h * 0.18f),
+                        radius = w * 0.65f
                     ),
-                    radius = w * 0.70f,
-                    center = Offset(w * 0.5f, h * 0.22f)
+                    radius = w * 0.65f,
+                    center = Offset(w * 0.25f, h * 0.18f)
                 )
-                val stars = listOf(
-                    0.09f to 0.08f, 0.22f to 0.15f, 0.38f to 0.06f, 0.56f to 0.12f,
-                    0.74f to 0.09f, 0.88f to 0.18f, 0.14f to 0.31f, 0.84f to 0.36f,
-                    0.27f to 0.44f, 0.71f to 0.48f, 0.08f to 0.62f, 0.92f to 0.65f,
-                    0.35f to 0.74f, 0.63f to 0.79f, 0.19f to 0.86f, 0.81f to 0.88f
-                )
-                stars.forEachIndexed { idx, (sx, sy) ->
-                    val twinkle = (sin((drift * 6f * PI + idx * 1.3f).toFloat()) + 1f) * 0.5f
+                val starColor = if (isLight) accent else primary
+                for (i in 0 until 20) {
+                    val fx = ((i * 73 + 19) % 97) / 97f
+                    val fy = ((i * 41 + 11) % 89) / 89f
+                    val twinkle = (0.35f + 0.65f * ((sin((drift * 2 * PI + i).toDouble()).toFloat() + 1f) * 0.5f))
+                    val radius = if (i % 4 == 0) 2.2f else 1.4f
                     drawCircle(
-                        color = primary.copy(alpha = 0.12f + twinkle * 0.34f),
-                        radius = (1.3f + (idx % 3) * 0.65f).dp.toPx(),
-                        center = Offset(w * sx, h * sy)
+                        color = starColor.copy(alpha = twinkle * (if (isLight) 0.22f else 0.34f)),
+                        radius = radius * density,
+                        center = Offset(fx * w, fy * h * 0.86f)
+                    )
+                }
+            }
+            BackgroundStyle.SAKURA -> {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            accent.copy(alpha = if (isLight) 0.10f else 0.12f),
+                            bg,
+                            bg
+                        )
+                    )
+                )
+                for (i in 0 until 10) {
+                    val progress = (drift + i * 0.11f) % 1f
+                    val xBase = ((i * 89 + 23) % 100) / 100f * w
+                    val sway = sin((progress * 2 * PI + i).toDouble()).toFloat() * 18f * density
+                    val yPos = progress * h * 0.96f
+                    val alpha = (1f - progress * 0.55f) * (if (isLight) 0.26f else 0.32f)
+                    drawCircle(
+                        color = accent.copy(alpha = alpha),
+                        radius = (2.6f + (i % 3) * 0.9f) * density,
+                        center = Offset(xBase + sway, yPos)
                     )
                 }
             }

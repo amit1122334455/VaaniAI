@@ -1,8 +1,6 @@
 package com.vaani.assistant.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
@@ -43,7 +42,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.vaani.assistant.ui.components.StudioBadge
+import com.vaani.assistant.ui.components.StudioSectionHeader
+import com.vaani.assistant.ui.components.springClickable
+import com.vaani.assistant.ui.components.studioCard
 import com.vaani.assistant.ui.theme.VaaniColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -56,52 +60,58 @@ fun CommandsScreen(
     val haptic = LocalHapticFeedback.current
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
+        // ─── Studio Header ──────────────────────────────────────────────
         item {
-            Column {
-                Text("Commands & Routines", style = MaterialTheme.typography.headlineSmall)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Ek tap mein phone control, Instagram/WhatsApp actions, ya multi-step routines chalao.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = VaaniColors.Muted
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Action Hub", style = MaterialTheme.typography.headlineSmall, color = VaaniColors.Bone)
+                    Text(
+                        "One-tap controls, smart routines & social macros.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VaaniColors.Muted
+                    )
+                }
+                StudioBadge("32 TOOLS", tint = VaaniColors.Sage)
             }
         }
 
-        // ─── Quick Phone Controls Grid ──────────────────────────────────
+        // ─── Bento Quick Controls (3×2) ─────────────────────────────────
         item {
-            SectionTitle("QUICK CONTROLS")
+            StudioSectionHeader("Quick Controls")
             Spacer(Modifier.height(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QuickTile("Torch ON", Icons.Rounded.FlashlightOn, VaaniColors.Ochre, Modifier.weight(1f)) {
+                    QuickTile("Torch", "ON / OFF", Icons.Rounded.FlashlightOn, VaaniColors.Ochre, Modifier.weight(1f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("torch_on")
                     }
-                    QuickTile("Status", Icons.Rounded.BatteryChargingFull, VaaniColors.Sage, Modifier.weight(1f)) {
+                    QuickTile("Status", "Battery", Icons.Rounded.BatteryChargingFull, VaaniColors.Sage, Modifier.weight(1f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("status")
                     }
-                    QuickTile("Mute", Icons.Rounded.VolumeOff, VaaniColors.Taupe, Modifier.weight(1f)) {
+                    QuickTile("Mute", "Silent", Icons.Rounded.VolumeOff, VaaniColors.Cobalt, Modifier.weight(1f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("mute")
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QuickTile("Alarm 7:30", Icons.Rounded.Alarm, VaaniColors.Bone, Modifier.weight(1f)) {
+                    QuickTile("Alarm", "7:30 AM", Icons.Rounded.Alarm, VaaniColors.Bone, Modifier.weight(1f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("alarm_730")
                     }
-                    QuickTile("Timer 5m", Icons.Rounded.Timer, VaaniColors.Bone, Modifier.weight(1f)) {
+                    QuickTile("Timer", "5 min", Icons.Rounded.Timer, VaaniColors.Taupe, Modifier.weight(1f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("timer_5m")
                     }
-                    QuickTile("Screenshot", Icons.Rounded.Screenshot, VaaniColors.DustyRed, Modifier.weight(1f)) {
+                    QuickTile("Capture", "Screen", Icons.Rounded.Screenshot, VaaniColors.DustyRed, Modifier.weight(1f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("screenshot")
                     }
@@ -109,55 +119,63 @@ fun CommandsScreen(
             }
         }
 
-        // ─── Smart Routines ─────────────────────────────────────────────
+        // ─── Bento Smart Routines (2×2 Grid) ────────────────────────────
         item {
-            SectionTitle("SMART ROUTINES")
+            StudioSectionHeader("Smart Routines", badge = "AUTO")
             Spacer(Modifier.height(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                RoutineCard(
-                    title = "Good Morning",
-                    subtitle = "Battery, time, saved notes summary & warm greeting",
-                    icon = Icons.Rounded.WbSunny,
-                    accent = VaaniColors.Ochre
-                ) {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onRunRoutine("good_morning")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    RoutineBentoCard(
+                        title = "Morning",
+                        subtitle = "Battery, notes & warm hi",
+                        icon = Icons.Rounded.WbSunny,
+                        accent = VaaniColors.Ochre,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onRunRoutine("good_morning")
+                    }
+                    RoutineBentoCard(
+                        title = "Focus",
+                        subtitle = "Mute & 25-min timer",
+                        icon = Icons.Rounded.CenterFocusStrong,
+                        accent = VaaniColors.Sage,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onRunRoutine("focus")
+                    }
                 }
-                RoutineCard(
-                    title = "Focus Mode",
-                    subtitle = "Mute media, pause music & start 25-min timer",
-                    icon = Icons.Rounded.CenterFocusStrong,
-                    accent = VaaniColors.Sage
-                ) {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onRunRoutine("focus")
-                }
-                RoutineCard(
-                    title = "Night Mode",
-                    subtitle = "Mute ring volume, turn torch OFF & cozy goodnight",
-                    icon = Icons.Rounded.Bedtime,
-                    accent = VaaniColors.Taupe
-                ) {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onRunRoutine("night")
-                }
-                RoutineCard(
-                    title = "Social Check",
-                    subtitle = "Read active WhatsApp & Instagram notifications",
-                    icon = Icons.Rounded.NotificationsActive,
-                    accent = VaaniColors.DustyRed
-                ) {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onRunRoutine("social")
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    RoutineBentoCard(
+                        title = "Night",
+                        subtitle = "Silent, torch off & rest",
+                        icon = Icons.Rounded.Bedtime,
+                        accent = VaaniColors.Cobalt,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onRunRoutine("night")
+                    }
+                    RoutineBentoCard(
+                        title = "Social",
+                        subtitle = "Read WA & IG alerts",
+                        icon = Icons.Rounded.NotificationsActive,
+                        accent = VaaniColors.DustyRed,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onRunRoutine("social")
+                    }
                 }
             }
         }
 
-        // ─── Phase 2: WhatsApp & Instagram Actions ──────────────────────
+        // ─── Social Macros Card ─────────────────────────────────────────
         item {
-            SectionTitle("WHATSAPP & INSTAGRAM (PHASE 2)")
+            StudioSectionHeader("WhatsApp & Instagram", badge = "PHASE 2", badgeTint = VaaniColors.Cobalt)
             Spacer(Modifier.height(10.dp))
-            PromptChipGroup(
+            PromptStudioCard(
                 prompts = listOf(
                     "Instagram kholo aur post like karo",
                     "Scroll down karo",
@@ -166,18 +184,16 @@ fun CommandsScreen(
                     "Double tap karo",
                     "Back jao"
                 ),
-                onTap = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onRunPrompt(it)
-                }
+                chipAccent = VaaniColors.Cobalt,
+                onTap = onRunPrompt
             )
         }
 
-        // ─── Phone, Media & Everyday ────────────────────────────────────
+        // ─── Phone & Media Card ─────────────────────────────────────────
         item {
-            SectionTitle("PHONE & MEDIA")
+            StudioSectionHeader("Phone & Media")
             Spacer(Modifier.height(10.dp))
-            PromptChipGroup(
+            PromptStudioCard(
                 prompts = listOf(
                     "Open YouTube",
                     "Flashlight band karo",
@@ -188,18 +204,16 @@ fun CommandsScreen(
                     "Camera kholo",
                     "Home jao"
                 ),
-                onTap = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onRunPrompt(it)
-                }
+                chipAccent = VaaniColors.Taupe,
+                onTap = onRunPrompt
             )
         }
 
-        // ─── Cute Companion & Fun ───────────────────────────────────────
+        // ─── Cute Moods Card ────────────────────────────────────────────
         item {
-            SectionTitle("CUTE CHAT & MOODS")
+            StudioSectionHeader("Companion Moments")
             Spacer(Modifier.height(10.dp))
-            PromptChipGroup(
+            PromptStudioCard(
                 prompts = listOf(
                     "Tum bahut cute ho",
                     "Koi funny joke sunao",
@@ -207,26 +221,18 @@ fun CommandsScreen(
                     "Yaad rakhna mujhe chai pasand hai",
                     "Good night Bhumika"
                 ),
-                accent = Color(0xFFE07D82),
+                chipAccent = VaaniColors.DustyRed,
                 icon = Icons.Rounded.Favorite,
-                onTap = {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onRunPrompt(it)
-                }
+                onTap = onRunPrompt
             )
-            Spacer(Modifier.height(16.dp))
         }
     }
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.labelSmall, color = VaaniColors.Muted)
-}
-
-@Composable
 private fun QuickTile(
     label: String,
+    caption: String,
     icon: ImageVector,
     tint: Color,
     modifier: Modifier = Modifier,
@@ -234,82 +240,113 @@ private fun QuickTile(
 ) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(VaaniColors.SurfaceElevated)
-            .border(1.dp, VaaniColors.BorderSubtle, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .studioCard(cornerRadius = 20.dp, elevation = 8.dp)
+            .springClickable(onClick = onClick)
             .padding(vertical = 14.dp, horizontal = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = VaaniColors.Bone)
-    }
-}
-
-@Composable
-private fun RoutineCard(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    accent: Color,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(VaaniColors.Surface)
-            .border(1.dp, VaaniColors.BorderSubtle, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(accent.copy(alpha = 0.14f)),
+                .clip(CircleShape)
+                .background(tint.copy(alpha = if (VaaniColors.IsLight) 0.13f else 0.18f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
         }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = VaaniColors.Muted)
+        Spacer(Modifier.height(8.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = VaaniColors.Bone)
+        Text(caption, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp), color = VaaniColors.Muted)
+    }
+}
+
+@Composable
+private fun RoutineBentoCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .studioCard(cornerRadius = 22.dp, elevation = 9.dp)
+            .springClickable(onClick = onClick)
+            .padding(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = if (VaaniColors.IsLight) 0.13f else 0.20f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(VaaniColors.SurfaceElevated),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Run", tint = VaaniColors.Bone, modifier = Modifier.size(16.dp))
+            }
         }
-        Icon(Icons.Rounded.PlayArrow, contentDescription = "Run", tint = VaaniColors.Taupe, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.height(14.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, color = VaaniColors.Bone)
+        Spacer(Modifier.height(2.dp))
+        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = VaaniColors.Muted, maxLines = 2)
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PromptChipGroup(
+private fun PromptStudioCard(
     prompts: List<String>,
-    accent: Color = VaaniColors.Border,
+    chipAccent: Color,
     icon: ImageVector? = null,
     onTap: (String) -> Unit
 ) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .studioCard(cornerRadius = 22.dp, elevation = 8.dp)
+            .padding(14.dp)
     ) {
-        prompts.forEach { p ->
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(VaaniColors.SurfaceElevated)
-                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                    .clickable { onTap(p) }
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (icon != null) {
-                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            prompts.forEach { p ->
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VaaniColors.SurfaceElevated)
+                        .springClickable { onTap(p) }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (icon != null) {
+                        Icon(icon, contentDescription = null, tint = chipAccent, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(6.dp))
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(chipAccent.copy(alpha = 0.7f))
+                        )
+                        Spacer(Modifier.width(7.dp))
+                    }
+                    Text(p, style = MaterialTheme.typography.labelMedium, color = VaaniColors.Bone)
                 }
-                Text(p, style = MaterialTheme.typography.labelMedium, color = VaaniColors.Bone)
             }
         }
     }

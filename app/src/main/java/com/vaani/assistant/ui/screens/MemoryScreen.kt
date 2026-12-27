@@ -1,8 +1,11 @@
 package com.vaani.assistant.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,19 +20,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,10 +45,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.vaani.assistant.data.model.MemoryFact
 import com.vaani.assistant.data.model.NoteItem
+import com.vaani.assistant.ui.components.StudioSegmentedBar
+import com.vaani.assistant.ui.components.springClickable
+import com.vaani.assistant.ui.components.studioCard
 import com.vaani.assistant.ui.theme.VaaniColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -64,149 +77,194 @@ fun MemoryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .padding(horizontal = 16.dp)
+            .padding(top = 14.dp, bottom = 88.dp)
     ) {
-        Text("Notes & Memory", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "Aapke voice notes, scheduled reminders, aur Bhumika ki personal memory.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = VaaniColors.Muted
-        )
-        Spacer(Modifier.height(14.dp))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MemoryTabChip("Notes (${notes.size})", selected = tabIndex == 0) { tabIndex = 0 }
-            MemoryTabChip("Memory (${memories.size})", selected = tabIndex == 1) { tabIndex = 1 }
+        Column(modifier = Modifier.padding(horizontal = 4.dp)) {
+            Text("Memory", style = MaterialTheme.typography.headlineSmall, color = VaaniColors.Bone)
+            Text(
+                "Notes, reminders & personal facts Bhumika remembers.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VaaniColors.Muted
+            )
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(14.dp))
 
-        if (tabIndex == 0) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = newNote,
-                    onValueChange = { newNote = it },
-                    placeholder = { Text("Naya note likho...", color = VaaniColors.Muted) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = VaaniColors.SurfaceInput,
-                        unfocusedContainerColor = VaaniColors.SurfaceInput,
-                        focusedBorderColor = VaaniColors.Taupe,
-                        unfocusedBorderColor = VaaniColors.Border,
-                        focusedTextColor = VaaniColors.Bone,
-                        unfocusedTextColor = VaaniColors.Bone,
-                        cursorColor = VaaniColors.DustyRed
-                    )
-                )
-                IconButton(
-                    onClick = {
-                        if (newNote.isNotBlank()) {
-                            onAddNote(newNote)
-                            newNote = ""
-                        }
-                    },
-                    modifier = Modifier
-                        .size(50.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(VaaniColors.Bone)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Add", tint = VaaniColors.Background)
-                }
-            }
+        // ─── Bento Metric Summary Row ───────────────────────────────────
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetricTile(
+                count = notes.count { !it.isDone },
+                label = "Active Notes",
+                icon = Icons.Rounded.Description,
+                tint = VaaniColors.Cobalt,
+                modifier = Modifier.weight(1f)
+            ) { tabIndex = 0 }
+            MetricTile(
+                count = memories.size,
+                label = "Saved Facts",
+                icon = Icons.Rounded.Psychology,
+                tint = VaaniColors.DustyRed,
+                modifier = Modifier.weight(1f)
+            ) { tabIndex = 1 }
+        }
 
-            Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(14.dp))
 
-            if (notes.isEmpty()) {
-                EmptyCard(
-                    title = "Abhi koi note nahi hai",
-                    subtitle = "Bolo \"note buy milk\" ya \"remind me in 10 min\" — sab yahan dikhega."
-                )
-            } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 18.dp)
-                ) {
-                    items(notes, key = { it.id }) { note ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(VaaniColors.Surface)
-                                .border(1.dp, VaaniColors.BorderSubtle, RoundedCornerShape(14.dp))
-                                .clickable { onToggleNote(note.id) }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+        // ─── Animated Sliding Segmented Control ─────────────────────────
+        StudioSegmentedBar(
+            items = listOf("Notes (${notes.size})", "Personal Memory (${memories.size})"),
+            selectedIndex = tabIndex,
+            onSelect = { tabIndex = it }
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        AnimatedContent(
+            targetState = tabIndex,
+            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+            label = "memory_pane",
+            modifier = Modifier.weight(1f)
+        ) { pane ->
+            if (pane == 0) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Sleek Floating Add-Note Capsule
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .studioCard(cornerRadius = 24.dp, elevation = 6.dp)
+                            .padding(start = 16.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                            contentAlignment = Alignment.CenterStart
                         ) {
-                            Icon(
-                                imageVector = if (note.isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                contentDescription = null,
-                                tint = if (note.isDone) VaaniColors.Sage else VaaniColors.Muted,
-                                modifier = Modifier.size(21.dp)
+                            if (newNote.isEmpty()) {
+                                Text("Add a quick note or task...", style = MaterialTheme.typography.bodyLarge, color = VaaniColors.Muted)
+                            }
+                            BasicTextField(
+                                value = newNote,
+                                onValueChange = { newNote = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(color = VaaniColors.Bone),
+                                cursorBrush = SolidColor(VaaniColors.DustyRed),
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = note.text,
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        textDecoration = if (note.isDone) TextDecoration.LineThrough else TextDecoration.None
-                                    ),
-                                    color = if (note.isDone) VaaniColors.Muted else VaaniColors.Bone
-                                )
-                                note.reminderAt?.let { ts ->
-                                    val formatted = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(ts))
-                                    Spacer(Modifier.height(2.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            Icons.Rounded.Schedule,
-                                            contentDescription = null,
-                                            tint = VaaniColors.Ochre,
-                                            modifier = Modifier.size(12.dp)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(VaaniColors.DustyRed)
+                                .springClickable {
+                                    if (newNote.isNotBlank()) {
+                                        onAddNote(newNote)
+                                        newNote = ""
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Add", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    if (notes.isEmpty()) {
+                        EmptyStudioCard(
+                            icon = Icons.Rounded.Description,
+                            title = "No notes yet",
+                            subtitle = "Say \"note buy charger\" or \"remind me in 10 min\" — everything lands cleanly here."
+                        )
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(9.dp),
+                            contentPadding = PaddingValues(bottom = 12.dp)
+                        ) {
+                            items(notes, key = { it.id }) { note ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .studioCard(cornerRadius = 18.dp, elevation = 6.dp)
+                                        .springClickable(scaleDown = 0.98f) { onToggleNote(note.id) }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = if (note.isDone) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                        contentDescription = null,
+                                        tint = if (note.isDone) VaaniColors.Sage else VaaniColors.Muted,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = note.text,
+                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                textDecoration = if (note.isDone) TextDecoration.LineThrough else TextDecoration.None
+                                            ),
+                                            color = if (note.isDone) VaaniColors.Muted else VaaniColors.Bone
                                         )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(formatted, style = MaterialTheme.typography.labelSmall, color = VaaniColors.Ochre)
+                                        note.reminderAt?.let { ts ->
+                                            val formatted = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(ts))
+                                            Spacer(Modifier.height(4.dp))
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(VaaniColors.OchreSoft)
+                                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(Icons.Rounded.Schedule, contentDescription = null, tint = VaaniColors.Ochre, modifier = Modifier.size(11.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(formatted, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp), color = VaaniColors.Ochre)
+                                            }
+                                        }
+                                    }
+                                    IconButton(onClick = { onDeleteNote(note.id) }, modifier = Modifier.size(34.dp)) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = VaaniColors.Muted, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
-                            IconButton(onClick = { onDeleteNote(note.id) }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = VaaniColors.Muted, modifier = Modifier.size(18.dp))
-                            }
                         }
                     }
                 }
-            }
-        } else {
-            if (memories.isEmpty()) {
-                EmptyCard(
-                    title = "Memory khaali hai",
-                    subtitle = "Chat mein bolo \"yaad rakhna mujhe chai pasand hai\" — Bhumika hamesha yaad rakhegi."
-                )
             } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 18.dp)
-                ) {
-                    items(memories, key = { it.id }) { item ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(VaaniColors.Surface)
-                                .border(1.dp, VaaniColors.BorderSubtle, RoundedCornerShape(14.dp))
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = VaaniColors.Ochre, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Text(item.fact, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                            IconButton(onClick = { onDeleteMemory(item.id) }, modifier = Modifier.size(34.dp)) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = VaaniColors.Muted, modifier = Modifier.size(18.dp))
+                if (memories.isEmpty()) {
+                    EmptyStudioCard(
+                        icon = Icons.Rounded.AutoAwesome,
+                        title = "Memory is empty",
+                        subtitle = "Tell Bhumika \"yaad rakhna mujhe chai pasand hai\" and she'll keep it in mind."
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(9.dp),
+                        contentPadding = PaddingValues(bottom = 12.dp)
+                    ) {
+                        items(memories, key = { it.id }) { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .studioCard(cornerRadius = 18.dp, elevation = 6.dp)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(VaaniColors.DustyRedSoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = VaaniColors.DustyRed, modifier = Modifier.size(16.dp))
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Text(item.fact, style = MaterialTheme.typography.bodyLarge, color = VaaniColors.Bone, modifier = Modifier.weight(1f))
+                                IconButton(onClick = { onDeleteMemory(item.id) }, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = VaaniColors.Muted, modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
                     }
@@ -217,36 +275,63 @@ fun MemoryScreen(
 }
 
 @Composable
-private fun MemoryTabChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) VaaniColors.Bone else VaaniColors.SurfaceElevated)
-            .border(1.dp, if (selected) VaaniColors.Bone else VaaniColors.Border, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+private fun MetricTile(
+    count: Int,
+    label: String,
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .studioCard(cornerRadius = 20.dp, elevation = 8.dp)
+            .springClickable(onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) VaaniColors.Background else VaaniColors.Taupe
-        )
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tint.copy(alpha = if (VaaniColors.IsLight) 0.12f else 0.18f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(
+                text = "$count",
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+                color = VaaniColors.Bone
+            )
+            Text(label, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp), color = VaaniColors.Muted)
+        }
     }
 }
 
 @Composable
-private fun EmptyCard(title: String, subtitle: String) {
+private fun EmptyStudioCard(icon: ImageVector, title: String, subtitle: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(VaaniColors.Surface)
-            .border(1.dp, VaaniColors.BorderSubtle, RoundedCornerShape(14.dp))
-            .padding(horizontal = 18.dp, vertical = 28.dp),
+            .studioCard(cornerRadius = 22.dp, elevation = 6.dp)
+            .padding(horizontal = 24.dp, vertical = 34.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(VaaniColors.SurfaceElevated),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = VaaniColors.DustyRed, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, color = VaaniColors.Bone)
+        Spacer(Modifier.height(4.dp))
         Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = VaaniColors.Muted)
     }
 }

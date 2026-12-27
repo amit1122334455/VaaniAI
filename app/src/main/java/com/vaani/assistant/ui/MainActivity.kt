@@ -8,22 +8,29 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -31,12 +38,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -47,21 +56,27 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.SentimentSatisfiedAlt
+import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,13 +91,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -91,6 +111,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.vaani.assistant.data.model.AppThemeId
 import com.vaani.assistant.data.model.AvatarEmotion
 import com.vaani.assistant.data.model.AvatarMode
 import com.vaani.assistant.data.model.ChatMessage
@@ -100,11 +121,12 @@ import com.vaani.assistant.data.model.ToolActionRecord
 import com.vaani.assistant.data.model.VoicePhase
 import com.vaani.assistant.ui.components.CuteAmbientBackground
 import com.vaani.assistant.ui.components.MiniWaveBars
-import com.vaani.assistant.ui.components.PremiumAccentText
+import com.vaani.assistant.ui.components.StudioBrandMark
 import com.vaani.assistant.ui.components.VaaniAvatar3D
 import com.vaani.assistant.ui.components.VoiceOrb
 import com.vaani.assistant.ui.components.VrmAvatarView
 import com.vaani.assistant.ui.components.springClickable
+import com.vaani.assistant.ui.components.studioCard
 import com.vaani.assistant.ui.screens.CommandsScreen
 import com.vaani.assistant.ui.screens.MemoryScreen
 import com.vaani.assistant.ui.screens.StudioScreen
@@ -119,20 +141,32 @@ enum class AppTab(val label: String, val icon: ImageVector) {
     STUDIO("Studio", Icons.Rounded.Tune)
 }
 
+private fun togglePairedTheme(current: AppThemeId): AppThemeId = when (current) {
+    AppThemeId.IVORY_LIGHT -> AppThemeId.MATTE_EDITORIAL
+    AppThemeId.SAKURA_LIGHT -> AppThemeId.SAKURA_NIGHT
+    AppThemeId.FROST_LIGHT -> AppThemeId.MIDNIGHT_OCEAN
+    AppThemeId.MATTE_EDITORIAL -> AppThemeId.IVORY_LIGHT
+    AppThemeId.SAKURA_NIGHT -> AppThemeId.SAKURA_LIGHT
+    AppThemeId.MIDNIGHT_OCEAN -> AppThemeId.FROST_LIGHT
+    else -> AppThemeId.IVORY_LIGHT
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            val isLight = VaaniColors.activeTheme.isLight
-            LaunchedEffect(isLight) {
+            val vm: AssistantViewModel = viewModel()
+            val settings by vm.settings.collectAsState()
+            val activeTheme = settings.appTheme
+            LaunchedEffect(activeTheme) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
-                controller.isAppearanceLightStatusBars = isLight
-                controller.isAppearanceLightNavigationBars = isLight
+                controller.isAppearanceLightStatusBars = activeTheme.isLight
+                controller.isAppearanceLightNavigationBars = activeTheme.isLight
             }
-            VaaniTheme(themeId = VaaniColors.activeTheme) {
+            VaaniTheme(themeId = activeTheme) {
                 Surface(modifier = Modifier.fillMaxSize(), color = VaaniColors.Background) {
-                    VaaniMainShell()
+                    VaaniMainShell(vm = vm)
                 }
             }
         }
@@ -223,19 +257,32 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
 
     Box(modifier = Modifier.fillMaxSize()) {
         CuteAmbientBackground(style = settings.backgroundStyle)
-        Column(
+
+        // ─── Active Tab with Silky Directional Transition ────────────────
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-        // ─── Active Screen with Smooth Crossfade ────────────────────────
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            Crossfade(
+            AnimatedContent(
                 targetState = currentTab,
-                animationSpec = tween(220),
-                label = "tab_fade"
+                transitionSpec = {
+                    val forward = targetState.ordinal >= initialState.ordinal
+                    val enter = slideInHorizontally(
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+                    ) { width -> if (forward) width / 9 else -width / 9 } +
+                        fadeIn(tween(220)) +
+                        scaleIn(initialScale = 0.985f, animationSpec = tween(220))
+                    val exit = slideOutHorizontally(
+                        animationSpec = tween(170)
+                    ) { width -> if (forward) -width / 12 else width / 12 } +
+                        fadeOut(tween(150))
+                    enter togetherWith exit
+                },
+                label = "studio_tab_switch",
+                modifier = Modifier.fillMaxSize()
             ) { tab ->
                 when (tab) {
                     AppTab.COMPANION -> CompanionTabContent(
@@ -252,6 +299,7 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         customVrmFile = vm.customVrmFile,
                         imeOpen = imeOpen,
                         onClearChat = vm::clearChat,
+                        onToggleLightDark = { vm.selectAppTheme(togglePairedTheme(settings.appTheme)) },
                         onOpenStudio = { currentTab = AppTab.STUDIO },
                         onAvatarTap = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -329,72 +377,150 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                     )
                 }
             }
-        }
 
-        // ─── Flagship Bottom Navigation Bar ─────────────────────────────
-        AnimatedVisibility(visible = !imeOpen, enter = fadeIn(), exit = fadeOut()) {
-            VaaniBottomNavBar(
-                currentTab = currentTab,
-                companionLabel = settings.characterId.displayName,
-                onSelect = { tab ->
-                    if (tab != currentTab) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        currentTab = tab
-                        if (tab == AppTab.MEMORY) vm.refreshLocalData()
-                    }
-                }
-            )
-        }
-    }
-    }
-}
-
-@Composable
-private fun VaaniBottomNavBar(
-    currentTab: AppTab,
-    companionLabel: String = "Bhumika",
-    onSelect: (AppTab) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(VaaniColors.Surface)
-            .border(1.dp, VaaniColors.BorderSubtle)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AppTab.entries.forEach { tab ->
-            val selected = tab == currentTab
-            Column(
+            // ─── Floating Glass Capsule Dock ─────────────────────────────
+            AnimatedVisibility(
+                visible = !imeOpen,
+                enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+                exit = fadeOut(tween(120)),
                 modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (selected) VaaniColors.DustyRedSoft else Color.Transparent)
-                    .springClickable { onSelect(tab) }
-                    .padding(vertical = 7.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
             ) {
-                Icon(
-                    imageVector = tab.icon,
-                    contentDescription = tab.label,
-                    tint = if (selected) VaaniColors.DustyRed else VaaniColors.Muted,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = if (tab == AppTab.COMPANION) companionLabel else tab.label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                    ),
-                    color = if (selected) VaaniColors.Bone else VaaniColors.Muted
+                VaaniFloatingDock(
+                    currentTab = currentTab,
+                    companionLabel = settings.characterId.displayName,
+                    onSelect = { tab ->
+                        if (tab != currentTab) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentTab = tab
+                            if (tab == AppTab.MEMORY) vm.refreshLocalData()
+                        }
+                    }
                 )
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VaaniFloatingDock(
+    currentTab: AppTab,
+    companionLabel: String,
+    onSelect: (AppTab) -> Unit
+) {
+    val tabs = AppTab.entries
+    val selectedIdx = tabs.indexOf(currentTab).coerceAtLeast(0)
+    val dockShape = RoundedCornerShape(30.dp)
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(62.dp)
+            .shadow(
+                elevation = if (VaaniColors.IsLight) 18.dp else 12.dp,
+                shape = dockShape,
+                ambientColor = VaaniColors.CardShadow,
+                spotColor = VaaniColors.CardShadow
+            )
+            .clip(dockShape)
+            .background(VaaniColors.GlassDock)
+            .border(1.dp, VaaniColors.BorderSubtle, dockShape)
+            .padding(5.dp)
+    ) {
+        val tabWidth = maxWidth / tabs.size
+        val pillOffset by animateDpAsState(
+            targetValue = tabWidth * selectedIdx,
+            animationSpec = spring(
+                dampingRatio = 0.78f,
+                stiffness = Spring.StiffnessMediumLow
+            ),
+            label = "dock_slide"
+        )
+
+        // Gliding capsule highlight pill
+        Box(
+            modifier = Modifier
+                .offset(x = pillOffset)
+                .width(tabWidth)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(25.dp))
+                .background(
+                    if (VaaniColors.IsLight) VaaniColors.DustyRedSoft
+                    else VaaniColors.DustyRed.copy(alpha = 0.20f)
+                )
+                .border(
+                    0.8.dp,
+                    VaaniColors.DustyRed.copy(alpha = if (VaaniColors.IsLight) 0.22f else 0.32f),
+                    RoundedCornerShape(25.dp)
+                )
+        )
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            tabs.forEach { tab ->
+                val selected = tab == currentTab
+                val tint by animateColorAsState(
+                    targetValue = if (selected) VaaniColors.DustyRed else VaaniColors.Muted,
+                    animationSpec = tween(180),
+                    label = "dock_tint"
+                )
+                val labelColor by animateColorAsState(
+                    targetValue = if (selected) VaaniColors.Bone else VaaniColors.Muted,
+                    animationSpec = tween(180),
+                    label = "dock_label"
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.08f else 0.96f,
+                    animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMedium),
+                    label = "dock_scale"
+                )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(25.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelect(tab) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = tab.label,
+                        tint = tint,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .scale(iconScale)
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = if (tab == AppTab.COMPANION) companionLabel else tab.label,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            letterSpacing = 0.1.sp
+                        ),
+                        color = labelColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+private data class StarterTile(
+    val title: String,
+    val subtitle: String,
+    val prompt: String,
+    val icon: ImageVector,
+    val tint: Color
+)
+
 @Composable
 private fun CompanionTabContent(
     messages: List<ChatMessage>,
@@ -410,6 +536,7 @@ private fun CompanionTabContent(
     customVrmFile: java.io.File,
     imeOpen: Boolean,
     onClearChat: () -> Unit,
+    onToggleLightDark: () -> Unit,
     onOpenStudio: () -> Unit,
     onAvatarTap: () -> Unit,
     onAvatarDoubleTap: () -> Unit,
@@ -423,13 +550,13 @@ private fun CompanionTabContent(
     val listState = rememberLazyListState()
 
     val targetAvatarSize = when {
-        imeOpen -> 86.dp
-        messages.isEmpty() -> 240.dp
-        else -> 134.dp
+        imeOpen -> 82.dp
+        messages.isEmpty() -> 182.dp
+        else -> 108.dp
     }
     val avatarSize by animateDpAsState(
         targetValue = targetAvatarSize,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow),
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessLow),
         label = "avatarSize"
     )
 
@@ -439,162 +566,253 @@ private fun CompanionTabContent(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        // Minimal Header
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(bottom = if (imeOpen) 0.dp else 82.dp)
+    ) {
+        // ─── Minimal Studio Top Bar ─────────────────────────────────────
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(if (settings.hasApiKey) VaaniColors.Sage else VaaniColors.Ochre)
-            )
-            Spacer(Modifier.width(10.dp))
-            Column(
+            Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable(onClick = onOpenStudio)
+                    .springClickable(onClick = onOpenStudio),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                PremiumAccentText(
-                    text = settings.assistantName,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        letterSpacing = 0.2.sp
-                    )
-                )
-                Text(
-                    text = if (settings.hasApiKey) {
-                        "${settings.provider.displayName} • ${settings.voiceEngine.displayName}"
-                    } else {
-                        "Offline mode • Tap to open Studio"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VaaniColors.Muted
-                )
-            }
-            if (messages.isNotEmpty()) {
-                IconButton(onClick = onClearChat, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Rounded.DeleteSweep, contentDescription = "Clear chat", tint = VaaniColors.Taupe, modifier = Modifier.size(20.dp))
-                }
-            }
-        }
-
-        // Live Companion Stage (2D Anime Girl OR True 3D VRM/GLB Model)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .animateContentSize(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            if (settings.avatarMode == AvatarMode.VRM_3D && settings.hasCustomVrm) {
-                VrmAvatarView(
-                    modelFile = customVrmFile,
-                    modelVersion = settings.vrmVersion,
-                    emotion = currentEmotion,
-                    voicePhase = voicePhase,
-                    mouthAmplitude = speechAmp,
-                    pose = settings.avatarPose,
-                    framing = settings.cameraFraming,
-                    accentHex = settings.appTheme.accentHex,
-                    size = avatarSize,
-                    onDoubleTap = onAvatarDoubleTap
-                )
-            } else {
-                VaaniAvatar3D(
-                    emotion = currentEmotion,
-                    voicePhase = voicePhase,
-                    mouthAmplitude = speechAmp,
-                    listeningRms = rmsLevel,
-                    frameStyle = settings.avatarFrame,
-                    particleStyle = settings.particleStyle,
-                    pose = settings.avatarPose,
-                    characterId = settings.characterId,
-                    size = avatarSize,
-                    onTap = onAvatarTap,
-                    onDoubleTap = onAvatarDoubleTap
-                )
-            }
-
-            AnimatedVisibility(visible = !imeOpen, enter = fadeIn(), exit = fadeOut()) {
-                val moodColor = when (if (voicePhase == VoicePhase.LISTENING) AvatarEmotion.LISTENING else currentEmotion) {
-                    AvatarEmotion.SHY, AvatarEmotion.LOVE -> Color(0xFFE07D82)
-                    AvatarEmotion.LAUGH, AvatarEmotion.HAPPY -> VaaniColors.Bone
-                    AvatarEmotion.LISTENING -> VaaniColors.DustyRed
-                    AvatarEmotion.THINKING -> VaaniColors.Ochre
-                    else -> VaaniColors.Taupe
-                }
-                val moodLabel = when {
-                    handsFreeActive && voicePhase == VoicePhase.LISTENING -> "Hands-Free • Listening"
-                    handsFreeActive && voicePhase == VoicePhase.SPEAKING -> "Hands-Free • ${currentEmotion.label}"
-                    voicePhase == VoicePhase.LISTENING -> "Listening"
-                    voicePhase == VoicePhase.THINKING -> "Thinking"
-                    voicePhase == VoicePhase.SPEAKING -> currentEmotion.label
-                    else -> currentEmotion.label
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(VaaniColors.SurfaceElevated)
-                        .border(1.dp, VaaniColors.BorderSubtle, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
+                StudioBrandMark(size = 34.dp, accent = VaaniColors.DustyRed)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = settings.assistantName,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 17.sp,
+                                letterSpacing = (-0.3).sp
+                            ),
+                            color = VaaniColors.Bone
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(if (settings.hasApiKey) VaaniColors.Sage else VaaniColors.Ochre)
+                        )
+                    }
                     Text(
-                        text = if (messages.isEmpty()) "$moodLabel • Tap ya double-tap karo" else moodLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = moodColor
+                        text = if (settings.hasApiKey) {
+                            "${settings.provider.displayName} • ${settings.voiceEngine.displayName}"
+                        } else {
+                            "Offline • Tap to setup Studio"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp),
+                        color = VaaniColors.Muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-        }
 
-        Spacer(Modifier.height(6.dp))
-        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(VaaniColors.BorderSubtle))
-
-        // Messages / Empty State
-        if (messages.isEmpty()) {
+            // 1-Tap Light / Dark Studio Theme Toggle
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
+                    .size(38.dp)
+                    .studioCard(cornerRadius = 12.dp, elevation = 4.dp)
+                    .springClickable(onClick = onToggleLightDark),
                 contentAlignment = Alignment.Center
             ) {
+                Icon(
+                    imageVector = if (VaaniColors.IsLight) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                    contentDescription = "Toggle theme",
+                    tint = VaaniColors.Bone,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            if (messages.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .studioCard(cornerRadius = 12.dp, elevation = 4.dp)
+                        .springClickable(onClick = onClearChat),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteSweep,
+                        contentDescription = "Clear chat",
+                        tint = VaaniColors.Taupe,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        // ─── Companion Hero Stage Card ──────────────────────────────────
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .studioCard(cornerRadius = 26.dp, elevation = 12.dp)
+        ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            VaaniColors.DustyRed.copy(alpha = if (VaaniColors.IsLight) 0.08f else 0.14f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .animateContentSize(spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow))
+                .padding(vertical = if (imeOpen) 8.dp else 14.dp, horizontal = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (messages.isNotEmpty() && !imeOpen) {
+                // Compact horizontal studio strip when chatting
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CompanionAvatarSlot(
+                        settings = settings,
+                        customVrmFile = customVrmFile,
+                        currentEmotion = currentEmotion,
+                        voicePhase = voicePhase,
+                        speechAmp = speechAmp,
+                        rmsLevel = rmsLevel,
+                        size = avatarSize,
+                        onTap = onAvatarTap,
+                        onDoubleTap = onAvatarDoubleTap
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        MoodStatusBadge(
+                            voicePhase = voicePhase,
+                            currentEmotion = currentEmotion,
+                            handsFreeActive = handsFreeActive,
+                            compact = true
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = when (voicePhase) {
+                                VoicePhase.LISTENING -> "Sun rahi hoon..."
+                                VoicePhase.THINKING -> "Soch rahi hoon..."
+                                VoicePhase.SPEAKING -> "Bol rahi hoon..."
+                                VoicePhase.IDLE -> "Tap portrait to interact"
+                            },
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = VaaniColors.Taupe
+                        )
+                    }
+                }
+            } else {
+                // Full vertical Hero Stage
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = if (settings.userName.isNotBlank()) "Namaste, ${settings.userName}" else "Bolo, kya karna hai?",
-                        style = MaterialTheme.typography.headlineSmall
+                    CompanionAvatarSlot(
+                        settings = settings,
+                        customVrmFile = customVrmFile,
+                        currentEmotion = currentEmotion,
+                        voicePhase = voicePhase,
+                        speechAmp = speechAmp,
+                        rmsLevel = rmsLevel,
+                        size = avatarSize,
+                        onTap = onAvatarTap,
+                        onDoubleTap = onAvatarDoubleTap
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "Phone control, WhatsApp/Insta actions & cute expressive chat.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = VaaniColors.Muted
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    AnimatedVisibility(visible = !imeOpen, enter = fadeIn(), exit = fadeOut()) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Spacer(Modifier.height(8.dp))
+                            MoodStatusBadge(
+                                voicePhase = voicePhase,
+                                currentEmotion = currentEmotion,
+                                handsFreeActive = handsFreeActive,
+                                compact = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        }
+
+        // ─── Conversation or Bento Quick Starters ───────────────────────
+        if (messages.isEmpty()) {
+            val starters = listOf(
+                StarterTile("Cute Chat", "Sweet shy reply", "Tum bahut cute ho", Icons.Rounded.Favorite, VaaniColors.DustyRed),
+                StarterTile("Instagram Like", "Open & like post", "Instagram kholo aur post like karo", Icons.Rounded.ThumbUp, VaaniColors.Cobalt),
+                StarterTile("Tell a Joke", "Fun playful laugh", "Koi funny joke sunao", Icons.Rounded.SentimentSatisfiedAlt, VaaniColors.Ochre),
+                StarterTile("Notifications", "Read latest msgs", "Meri notifications padho", Icons.Rounded.NotificationsActive, VaaniColors.Sage),
+                StarterTile("Flashlight", "Quick torch toggle", "Flashlight on karo", Icons.Rounded.FlashlightOn, VaaniColors.Ochre),
+                StarterTile("Phone Status", "Battery & summary", "Battery kitni hai?", Icons.Rounded.BatteryChargingFull, VaaniColors.Sage)
+            )
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
+                    Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
+                        Text(
+                            text = if (settings.userName.isNotBlank()) "Hey, ${settings.userName}" else "How can I help?",
+                            style = MaterialTheme.typography.headlineSmall.copy(fontSize = 23.sp),
+                            color = VaaniColors.Bone
+                        )
+                        Text(
+                            text = "Bolo ya ek tap mein koi smart action start karo.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = VaaniColors.Muted
+                        )
+                    }
+                }
+                items(starters.chunked(2)) { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        listOf(
-                            "Tum bahut cute ho",
-                            "Koi funny joke sunao",
-                            "Instagram kholo aur post like karo",
-                            "Flashlight on karo",
-                            "Battery kitni hai?",
-                            "Meri notifications padho"
-                        ).forEach { sample ->
-                            Box(
+                        pair.forEach { tile ->
+                            Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(VaaniColors.SurfaceElevated)
-                                    .border(1.dp, VaaniColors.Border, RoundedCornerShape(10.dp))
-                                    .springClickable { onSubmitMessage(sample) }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .weight(1f)
+                                    .studioCard(cornerRadius = 18.dp, elevation = 6.dp)
+                                    .springClickable { onSubmitMessage(tile.prompt) }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(sample, style = MaterialTheme.typography.labelMedium, color = VaaniColors.Bone)
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(tile.tint.copy(alpha = if (VaaniColors.IsLight) 0.12f else 0.18f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(tile.icon, contentDescription = null, tint = tile.tint, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(9.dp))
+                                Column {
+                                    Text(
+                                        tile.title,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = VaaniColors.Bone,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        tile.subtitle,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.sp),
+                                        color = VaaniColors.Muted,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }
@@ -603,9 +821,11 @@ private fun CompanionTabContent(
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(messages, key = { it.id }) { msg ->
                     ChatBubble(
@@ -619,7 +839,7 @@ private fun CompanionTabContent(
             }
         }
 
-        // Confirmation Banner
+        // ─── Confirmation Banner ────────────────────────────────────────
         AnimatedVisibility(
             visible = pendingConfirm != null,
             enter = fadeIn() + slideInVertically { it / 2 },
@@ -630,7 +850,7 @@ private fun CompanionTabContent(
             }
         }
 
-        // Live Listening / Thinking / Error Hint
+        // ─── Live Listening / Thinking / Error Hint ─────────────────────
         AnimatedVisibility(
             visible = voicePhase == VoicePhase.LISTENING || voicePhase == VoicePhase.THINKING || statusHint != null,
             enter = fadeIn(),
@@ -639,13 +859,13 @@ private fun CompanionTabContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 when {
                     voicePhase == VoicePhase.LISTENING -> {
                         MiniWaveBars(rmsLevel = rmsLevel, color = VaaniColors.DustyRed)
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(3.dp))
                         Text(partialText.ifBlank { "Sun rahi hoon..." }, style = MaterialTheme.typography.bodyMedium, color = VaaniColors.Bone)
                     }
                     voicePhase == VoicePhase.THINKING -> {
@@ -663,38 +883,46 @@ private fun CompanionTabContent(
             }
         }
 
-        // Bottom Input Composer + Voice Orb
+        // ─── Floating Studio Pill Composer ──────────────────────────────
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(VaaniColors.Surface)
-                .border(1.dp, VaaniColors.BorderSubtle)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedTextField(
-                value = inputText,
-                onValueChange = { inputText = it },
-                placeholder = { Text("Command likho ya mic dabao...", color = VaaniColors.Muted) },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = VaaniColors.SurfaceInput,
-                    unfocusedContainerColor = VaaniColors.SurfaceInput,
-                    focusedBorderColor = VaaniColors.Taupe,
-                    unfocusedBorderColor = VaaniColors.Border,
-                    focusedTextColor = VaaniColors.Bone,
-                    unfocusedTextColor = VaaniColors.Bone,
-                    cursorColor = VaaniColors.DustyRed
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .studioCard(
+                    cornerRadius = 28.dp,
+                    elevation = 10.dp,
+                    surfaceColor = VaaniColors.GlassSurface
                 )
-            )
-
+                .padding(start = 18.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (inputText.isEmpty()) {
+                    Text(
+                        text = "Ask ${settings.assistantName} anything...",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = VaaniColors.Muted
+                    )
+                }
+                BasicTextField(
+                    value = inputText,
+                    onValueChange = { inputText = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = VaaniColors.Bone),
+                    cursorBrush = SolidColor(VaaniColors.DustyRed),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Spacer(Modifier.width(8.dp))
             if (inputText.isNotBlank()) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(VaaniColors.DustyRed)
                         .springClickable {
@@ -704,12 +932,95 @@ private fun CompanionTabContent(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Send", tint = Color.White)
+                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Send", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
             } else {
-                VoiceOrb(phase = voicePhase, rmsLevel = rmsLevel, size = 48.dp, onClick = onTriggerMic)
+                VoiceOrb(phase = voicePhase, rmsLevel = rmsLevel, size = 44.dp, onClick = onTriggerMic)
             }
         }
+    }
+}
+
+@Composable
+private fun CompanionAvatarSlot(
+    settings: SettingsUiState,
+    customVrmFile: java.io.File,
+    currentEmotion: AvatarEmotion,
+    voicePhase: VoicePhase,
+    speechAmp: Float,
+    rmsLevel: Float,
+    size: androidx.compose.ui.unit.Dp,
+    onTap: () -> Unit,
+    onDoubleTap: () -> Unit
+) {
+    if (settings.avatarMode == AvatarMode.VRM_3D && settings.hasCustomVrm) {
+        VrmAvatarView(
+            modelFile = customVrmFile,
+            modelVersion = settings.vrmVersion,
+            emotion = currentEmotion,
+            voicePhase = voicePhase,
+            mouthAmplitude = speechAmp,
+            pose = settings.avatarPose,
+            framing = settings.cameraFraming,
+            accentHex = settings.appTheme.accentHex,
+            size = size,
+            onDoubleTap = onDoubleTap
+        )
+    } else {
+        VaaniAvatar3D(
+            emotion = currentEmotion,
+            voicePhase = voicePhase,
+            mouthAmplitude = speechAmp,
+            listeningRms = rmsLevel,
+            frameStyle = settings.avatarFrame,
+            particleStyle = settings.particleStyle,
+            pose = settings.avatarPose,
+            characterId = settings.characterId,
+            size = size,
+            onTap = onTap,
+            onDoubleTap = onDoubleTap
+        )
+    }
+}
+
+@Composable
+private fun MoodStatusBadge(
+    voicePhase: VoicePhase,
+    currentEmotion: AvatarEmotion,
+    handsFreeActive: Boolean,
+    compact: Boolean
+) {
+    val moodColor = when (if (voicePhase == VoicePhase.LISTENING) AvatarEmotion.LISTENING else currentEmotion) {
+        AvatarEmotion.SHY, AvatarEmotion.LOVE -> VaaniColors.DustyRed
+        AvatarEmotion.LAUGH, AvatarEmotion.HAPPY -> VaaniColors.Sage
+        AvatarEmotion.LISTENING -> VaaniColors.DustyRed
+        AvatarEmotion.THINKING -> VaaniColors.Ochre
+        else -> VaaniColors.Taupe
+    }
+    val moodLabel = when {
+        handsFreeActive && voicePhase == VoicePhase.LISTENING -> "Hands-Free • Listening"
+        handsFreeActive && voicePhase == VoicePhase.SPEAKING -> "Hands-Free • ${currentEmotion.label}"
+        voicePhase == VoicePhase.LISTENING -> "Listening"
+        voicePhase == VoicePhase.THINKING -> "Thinking"
+        else -> currentEmotion.label
+    }
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(moodColor.copy(alpha = if (VaaniColors.IsLight) 0.11f else 0.18f))
+            .padding(horizontal = 11.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(moodColor))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = if (compact) moodLabel else "$moodLabel  •  Tap ya double-tap",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.15.sp
+            ),
+            color = moodColor
+        )
     }
 }
 
@@ -717,6 +1028,12 @@ private fun CompanionTabContent(
 @Composable
 private fun ChatBubble(msg: ChatMessage, modifier: Modifier = Modifier) {
     val isUser = msg.role == MessageRole.USER
+    val shape = RoundedCornerShape(
+        topStart = 20.dp,
+        topEnd = 20.dp,
+        bottomStart = if (isUser) 20.dp else 6.dp,
+        bottomEnd = if (isUser) 6.dp else 20.dp
+    )
     Column(
         modifier = modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
@@ -733,40 +1050,41 @@ private fun ChatBubble(msg: ChatMessage, modifier: Modifier = Modifier) {
 
         Box(
             modifier = Modifier
-                .widthIn(max = 310.dp)
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 14.dp,
-                        topEnd = 14.dp,
-                        bottomStart = if (isUser) 14.dp else 4.dp,
-                        bottomEnd = if (isUser) 4.dp else 14.dp
-                    )
+                .widthIn(max = 304.dp)
+                .shadow(
+                    elevation = if (VaaniColors.IsLight) 5.dp else 2.dp,
+                    shape = shape,
+                    ambientColor = VaaniColors.CardShadow,
+                    spotColor = VaaniColors.CardShadow
                 )
+                .clip(shape)
                 .background(
                     when {
-                        isUser -> VaaniColors.SurfaceElevated
                         msg.isError -> VaaniColors.DustyRedSoft
+                        isUser -> VaaniColors.Bone
                         else -> VaaniColors.Surface
                     }
                 )
                 .border(
-                    width = 1.dp,
+                    width = if (isUser && !msg.isError) 0.dp else 1.dp,
                     color = when {
                         msg.isError -> VaaniColors.DustyRed.copy(alpha = 0.45f)
-                        isUser -> VaaniColors.Border
                         else -> VaaniColors.BorderSubtle
                     },
-                    shape = RoundedCornerShape(
-                        topStart = 14.dp,
-                        topEnd = 14.dp,
-                        bottomStart = if (isUser) 14.dp else 4.dp,
-                        bottomEnd = if (isUser) 4.dp else 14.dp
-                    )
+                    shape = shape
                 )
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .padding(horizontal = 15.dp, vertical = 11.dp)
         ) {
             Column {
-                Text(msg.text, style = MaterialTheme.typography.bodyLarge, color = VaaniColors.Bone)
+                Text(
+                    text = msg.text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = when {
+                        msg.isError -> VaaniColors.Bone
+                        isUser -> if (VaaniColors.IsLight) Color.White else VaaniColors.Background
+                        else -> VaaniColors.Bone
+                    }
+                )
                 if (msg.isOffline && !isUser) {
                     Spacer(Modifier.height(4.dp))
                     Text("OFFLINE", style = MaterialTheme.typography.labelSmall, color = VaaniColors.Ochre)
@@ -782,20 +1100,20 @@ private fun ActionChip(action: ToolActionRecord) {
     val bg = if (action.success) VaaniColors.SageSoft else VaaniColors.DustyRedSoft
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(CircleShape)
             .background(bg)
-            .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .border(1.dp, tint.copy(alpha = 0.30f), CircleShape)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = if (action.success) Icons.Rounded.Check else Icons.Rounded.ErrorOutline,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(13.dp)
+            modifier = Modifier.size(12.dp)
         )
         Spacer(Modifier.width(4.dp))
-        Text(action.label, style = MaterialTheme.typography.labelSmall, color = tint)
+        Text(action.label, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp), color = tint)
     }
 }
 
@@ -809,14 +1127,12 @@ private fun ConfirmationBanner(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(VaaniColors.SurfaceElevated)
-            .border(1.dp, VaaniColors.DustyRed.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+            .studioCard(cornerRadius = 18.dp, elevation = 10.dp, borderColor = VaaniColors.DustyRed.copy(alpha = 0.45f))
             .padding(14.dp)
     ) {
-        Text(pending.title, style = MaterialTheme.typography.titleMedium)
+        Text(pending.title, style = MaterialTheme.typography.titleMedium, color = VaaniColors.Bone)
         if (pending.description.isNotBlank()) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             Text(pending.description, style = MaterialTheme.typography.bodyMedium, color = VaaniColors.Taupe)
         }
         Spacer(Modifier.height(10.dp))
@@ -824,24 +1140,23 @@ private fun ConfirmationBanner(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(VaaniColors.Bone)
-                    .clickable(onClick = onConfirm)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(VaaniColors.DustyRed)
+                    .springClickable(onClick = onConfirm)
                     .padding(vertical = 10.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Rounded.Check, contentDescription = null, tint = VaaniColors.Background, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Confirm", style = MaterialTheme.typography.labelMedium, color = VaaniColors.Background)
+                Text("Confirm", style = MaterialTheme.typography.labelMedium, color = Color.White)
             }
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(VaaniColors.Surface)
-                    .border(1.dp, VaaniColors.Border, RoundedCornerShape(10.dp))
-                    .clickable(onClick = onCancel)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(VaaniColors.SurfaceElevated)
+                    .springClickable(onClick = onCancel)
                     .padding(vertical = 10.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically

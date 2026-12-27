@@ -4,7 +4,6 @@ import android.Manifest
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -31,18 +31,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.vaani.assistant.data.model.AppThemeId
 import com.vaani.assistant.data.model.AvatarEmotion
+import com.vaani.assistant.data.model.BackgroundStyle
 import com.vaani.assistant.data.model.CharacterId
 import com.vaani.assistant.data.model.VoicePhase
 import com.vaani.assistant.ui.components.CuteAmbientBackground
+import com.vaani.assistant.ui.components.StudioBrandMark
+import com.vaani.assistant.ui.components.StudioSectionHeader
 import com.vaani.assistant.ui.components.VaaniAvatar3D
+import com.vaani.assistant.ui.components.springClickable
+import com.vaani.assistant.ui.components.studioCard
 import com.vaani.assistant.ui.theme.VaaniColors
-import com.vaani.assistant.data.model.BackgroundStyle
 
 /**
- * Friend-ready first-launch welcome setup: pick your favorite companion (of 4),
- * choose a cool color theme, grant basic permissions in 1 tap, and start instantly!
+ * Clean Apple / Notion Porcelain Studio first-launch welcome experience.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -60,77 +64,107 @@ fun WelcomeOverlay(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .padding(horizontal = 20.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            VaaniAvatar3D(
-                emotion = AvatarEmotion.HAPPY,
-                voicePhase = VoicePhase.IDLE,
-                mouthAmplitude = 0f,
-                listeningRms = 0f,
-                characterId = selectedCharacter,
-                size = 176.dp
-            )
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = "Welcome to ${selectedCharacter.displayName} AI",
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = VaaniColors.Bone
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Apna companion aur color theme choose karo — sab 100% smooth & ready!",
-                style = MaterialTheme.typography.bodyMedium,
-                color = VaaniColors.Muted
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StudioBrandMark(size = 38.dp, accent = VaaniColors.DustyRed)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "${selectedCharacter.displayName} Studio",
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                    color = VaaniColors.Bone
+                )
+            }
 
-            Spacer(Modifier.height(22.dp))
-            Text("CHOOSE CHARACTER", style = MaterialTheme.typography.labelSmall, color = VaaniColors.Muted)
+            Spacer(Modifier.height(18.dp))
+
+            // Hero preview card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .studioCard(cornerRadius = 28.dp, elevation = 14.dp)
+                    .padding(vertical = 22.dp, horizontal = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                VaaniAvatar3D(
+                    emotion = AvatarEmotion.HAPPY,
+                    voicePhase = VoicePhase.IDLE,
+                    mouthAmplitude = 0f,
+                    listeningRms = 0f,
+                    characterId = selectedCharacter,
+                    size = 160.dp
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Meet ${selectedCharacter.displayName}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = VaaniColors.Bone
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Your expressive voice AI companion & phone studio.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VaaniColors.Muted
+                )
+            }
+
+            Spacer(Modifier.height(20.dp))
+            StudioSectionHeader("Choose Character")
             Spacer(Modifier.height(8.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 CharacterId.entries.forEach { ch ->
                     val active = ch == selectedCharacter
                     Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) VaaniColors.DustyRedSoft else VaaniColors.SurfaceElevated)
-                            .border(1.dp, if (active) VaaniColors.DustyRed else VaaniColors.Border, RoundedCornerShape(12.dp))
-                            .clickable { onSelectCharacter(ch) }
-                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                            .studioCard(
+                                cornerRadius = 16.dp,
+                                elevation = if (active) 10.dp else 4.dp,
+                                surfaceColor = if (active) VaaniColors.DustyRedSoft else VaaniColors.Surface,
+                                borderColor = if (active) VaaniColors.DustyRed else VaaniColors.BorderSubtle
+                            )
+                            .springClickable { onSelectCharacter(ch) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(ch.displayName, style = MaterialTheme.typography.labelMedium, color = VaaniColors.Bone)
-                        Text(ch.subtitle, style = MaterialTheme.typography.labelSmall, color = VaaniColors.Muted)
+                        Text(ch.displayName, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = VaaniColors.Bone)
+                        Text(ch.subtitle, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp), color = VaaniColors.Muted)
                     }
                 }
             }
 
             Spacer(Modifier.height(18.dp))
-            Text("CHOOSE THEME", style = MaterialTheme.typography.labelSmall, color = VaaniColors.Muted)
+            StudioSectionHeader("Studio Palette")
             Spacer(Modifier.height(8.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                AppThemeId.entries.forEach { t ->
+                AppThemeId.entries.take(6).forEach { t ->
                     val active = t == selectedTheme
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(CircleShape)
                             .background(Color(t.surfaceHex))
-                            .border(if (active) 1.5.dp else 1.dp, if (active) Color(t.accentHex) else Color(t.borderHex), RoundedCornerShape(10.dp))
-                            .clickable { onSelectTheme(t) }
-                            .padding(horizontal = 11.dp, vertical = 7.dp),
+                            .border(
+                                width = if (active) 2.dp else 1.dp,
+                                color = if (active) Color(t.accentHex) else Color(t.borderHex),
+                                shape = CircleShape
+                            )
+                            .springClickable { onSelectTheme(t) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(Modifier.size(11.dp).clip(CircleShape).background(Color(t.accentHex)))
+                        Box(Modifier.size(12.dp).clip(CircleShape).background(Color(t.accentHex)))
                         Spacer(Modifier.width(6.dp))
-                        Text(t.displayName, style = MaterialTheme.typography.labelSmall, color = Color(t.primaryHex))
+                        Text(t.displayName, style = MaterialTheme.typography.labelMedium, color = Color(t.primaryHex))
                     }
                 }
             }
@@ -139,10 +173,8 @@ fun WelcomeOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(VaaniColors.SurfaceElevated)
-                    .border(1.dp, VaaniColors.Border, RoundedCornerShape(12.dp))
-                    .clickable {
+                    .studioCard(cornerRadius = 16.dp, elevation = 4.dp, surfaceColor = VaaniColors.SurfaceElevated)
+                    .springClickable {
                         val perms = buildList {
                             add(Manifest.permission.RECORD_AUDIO)
                             add(Manifest.permission.READ_CONTACTS)
@@ -153,23 +185,27 @@ fun WelcomeOverlay(
                         }.toTypedArray()
                         onRequestPermissions(perms)
                     }
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = 13.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Allow Mic & Basic Permissions (1 Tap)", style = MaterialTheme.typography.labelMedium, color = VaaniColors.Bone)
+                Text("Allow Mic & Basic Permissions (1 Tap)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = VaaniColors.Bone)
             }
 
             Spacer(Modifier.height(10.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(VaaniColors.Bone)
-                    .clickable(onClick = onStart)
-                    .padding(vertical = 14.dp),
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(VaaniColors.DustyRed)
+                    .springClickable(onClick = onStart)
+                    .padding(vertical = 15.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Start with ${selectedCharacter.displayName} →", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = VaaniColors.Background)
+                Text(
+                    "Launch ${selectedCharacter.displayName} Studio  →",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White
+                )
             }
         }
     }

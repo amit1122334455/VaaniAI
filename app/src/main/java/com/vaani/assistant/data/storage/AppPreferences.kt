@@ -164,13 +164,25 @@ class AppPreferences(private val context: Context) {
     val hasCustomVrm: Boolean
         get() = customVrmFile.exists() && customVrmFile.length() > 1024L
 
-    // Theme & Character Customization
+    // Theme & Character Customization (defaults to crisp Porcelain Light Studio in v4.0)
     var appTheme: AppThemeId
         get() {
-            val raw = prefs.getString(KEY_THEME, AppThemeId.MATTE_EDITORIAL.name)
-            return AppThemeId.entries.firstOrNull { it.name == raw } ?: AppThemeId.MATTE_EDITORIAL
+            if (!prefs.getBoolean(KEY_MIGRATED_V4_LIGHT, false)) {
+                prefs.edit()
+                    .putString(KEY_THEME, AppThemeId.IVORY_LIGHT.name)
+                    .putBoolean(KEY_MIGRATED_V4_LIGHT, true)
+                    .apply()
+                return AppThemeId.IVORY_LIGHT
+            }
+            val raw = prefs.getString(KEY_THEME, AppThemeId.IVORY_LIGHT.name)
+            return AppThemeId.entries.firstOrNull { it.name == raw } ?: AppThemeId.IVORY_LIGHT
         }
-        set(value) = prefs.edit().putString(KEY_THEME, value.name).apply()
+        set(value) {
+            prefs.edit()
+                .putString(KEY_THEME, value.name)
+                .putBoolean(KEY_MIGRATED_V4_LIGHT, true)
+                .apply()
+        }
 
     var avatarPose: AvatarPose
         get() {
@@ -241,6 +253,7 @@ class AppPreferences(private val context: Context) {
         private const val KEY_AVATAR_MODE = "avatar_mode"
         private const val KEY_VRM_NAME = "vrm_model_name"
         private const val KEY_THEME = "app_theme"
+        private const val KEY_MIGRATED_V4_LIGHT = "ui_v4_porcelain_migrated"
         private const val KEY_POSE = "avatar_pose"
         private const val KEY_FRAMING = "camera_framing"
         private const val KEY_FRAME = "avatar_frame"

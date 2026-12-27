@@ -3,11 +3,24 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Minimal levitating arch icon matching new Bhumika AI logo -->
+    <!-- Soundwave Halo Orb QS Tile Icon -->
     <path
-        android:fillColor="#E6E3DC"
-        android:pathData="M5,19 C7,9 9.5,5 12,5 C14.5,5 17,9 19,19 L16,19 C14.6,12.5 13.2,8.5 12,8.5 C10.8,8.5 9.4,12.5 8,19 Z" />
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:pathData="M5.5,8.2 C3.8,10.5 3.8,13.5 5.5,15.8" />
     <path
-        android:fillColor="#E6E3DC"
-        android:pathData="M10.2,15.5a1.8,1.8 0 1,0 3.6,0a1.8,1.8 0 1,0 -3.6,0z" />
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:pathData="M18.5,8.2 C20.2,10.5 20.2,13.5 18.5,15.8" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6"
+        android:pathData="M12,6.5a5.5,5.5 0 1,0 0,11a5.5,5.5 0 1,0 0,-11z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M10.2,10.6 L10.2,13.4 M12,9.2 L12,14.8 M13.8,10.6 L13.8,13.4" />
 </vector>
