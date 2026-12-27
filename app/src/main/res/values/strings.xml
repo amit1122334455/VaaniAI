@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Vaani AI</string>
+    <string name="bubble_channel_name">Floating Assistant</string>
+    <string name="bubble_channel_desc">Keeps the draggable Vaani AI quick-launch bubble active.</string>
+    <string name="reminder_channel_name">Reminders</string>
+    <string name="reminder_channel_desc">Scheduled voice reminders from Vaani AI.</string>
+    <string name="accessibility_service_description">Lets Vaani AI read the screen, tap buttons, double-tap to like, scroll, and type text on your behalf when you give a voice command. Banking/UPI apps and password fields are automatically skipped for safety.</string>
+</resources>

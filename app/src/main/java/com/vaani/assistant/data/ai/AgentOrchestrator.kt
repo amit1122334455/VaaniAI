@@ -1,0 +1,416 @@
+package com.vaani.assistant.data.ai
+
+import com.vaani.assistant.data.model.AiProvider
+import com.vaani.assistant.data.model.AvatarEmotion
+import com.vaani.assistant.data.model.ChatMessage
+import com.vaani.assistant.data.model.MessageRole
+import com.vaani.assistant.data.model.PendingConfirmation
+import com.vaani.assistant.data.model.ToolActionRecord
+import com.vaani.assistant.data.model.VoiceLanguage
+import com.vaani.assistant.data.storage.AppPreferences
+import com.vaani.assistant.data.storage.MemoryStore
+import com.vaani.assistant.tools.OfflineCommandRouter
+import com.vaani.assistant.tools.PhoneToolExecutor
+import com.vaani.assistant.tools.ToolRegistry
+import com.vaani.assistant.voice.EmotionParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+data class AgentResponse(
+    val reply: String,
+    val actions: List<ToolActionRecord> = emptyList(),
+    val emotion: AvatarEmotion = AvatarEmotion.HAPPY,
+    val pendingConfirmation: PendingConfirmation? = null,
+    val isOffline: Boolean = false,
+    val isError: Boolean = false
+)
+
+class AgentOrchestrator(
+    private val preferences: AppPreferences,
+    private val memoryStore: MemoryStore,
+    private val toolExecutor: PhoneToolExecutor
+) {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .build()
+
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+
+    suspend fun processMessage(
+        userText: String,
+        history: List<ChatMessage>
+    ): AgentResponse = withContext(Dispatchers.IO) {
+        val cleanInput = userText.trim()
+        if (cleanInput.isEmpty()) {
+            return@withContext AgentResponse("Boliye, main sun raha hoon.")
+        }
+
+        // If no API key is configured, try local offline router first.
+        if (!preferences.hasActiveApiKey) {
+            val offline = OfflineCommandRouter.tryHandle(cleanInput, toolExecutor)
+            return@withContext if (offline != null) {
+                AgentResponse(
+                    reply = offline.reply,
+                    actions = offline.actions,
+                    isOffline = true
+                )
+            } else {
+                AgentResponse(
+                    reply = "API key abhi set nahi hai. Basic offline commands (flashlight, battery, volume, alarm, timer, open app, math, note) abhi bhi chalenge! Full AI brain ke liye Settings mein Gemini / Groq / OpenRouter key add karo.",
+                    isOffline = true
+                )
+            }
+        }
+
+        val provider = preferences.provider
+        val apiKey = preferences.activeApiKey
+        val model = preferences.activeModel
+
+        val result = try {
+            when (provider) {
+                AiProvider.GEMINI -> runGeminiLoop(cleanInput, history, apiKey, model)
+                AiProvider.GROQ, AiProvider.OPENROUTER -> runOpenAiLoop(provider, cleanInput, history, apiKey, model)
+            }
+        } catch (e: IOException) {
+            // Network down → graceful offline fallback
+            val offline = OfflineCommandRouter.tryHandle(cleanInput, toolExecutor)
+            if (offline != null) {
+                AgentResponse(
+                    reply = "${offline.reply} (Offline mode)",
+                    actions = offline.actions,
+                    emotion = AvatarEmotion.HAPPY,
+                    isOffline = true
+                )
+            } else {
+                AgentResponse(
+                    reply = "Internet connection issue lag raha hai. Offline commands jaise flashlight, alarm, volume, open app phir bhi chalenge.",
+                    emotion = AvatarEmotion.SAD,
+                    isOffline = true,
+                    isError = true
+                )
+            }
+        } catch (e: Exception) {
+            AgentResponse(
+                reply = "AI error: ${e.message ?: "Unexpected failure"}. Settings mein API key aur model name check karo.",
+                emotion = AvatarEmotion.SAD,
+                isError = true
+            )
+        }
+        val parsed = EmotionParser.parse(result.reply)
+        return@withContext result.copy(reply = parsed.cleanText, emotion = parsed.emotion)
+    }
+
+    private fun buildSystemPrompt(): String {
+        val now = SimpleDateFormat("EEEE, dd MMM yyyy hh:mm a", Locale.getDefault()).format(Date())
+        val assistantName = preferences.assistantName
+        val userName = preferences.userName
+        val langHint = when (preferences.voiceLanguage) {
+            VoiceLanguage.HINGLISH -> "Reply naturally in the user's language (Hindi/Hinglish/English). Default to concise, friendly Hinglish (Roman script) when unsure."
+            VoiceLanguage.ENGLISH_IN -> "Reply concisely in clear, natural Indian English unless the user speaks Hindi."
+            VoiceLanguage.ENGLISH_US -> "Reply concisely in clear, natural English."
+        }
+        val facts = memoryStore.loadFacts().take(15)
+        val memoryBlock = if (facts.isNotEmpty()) {
+            "\n\nSaved user memories:\n" + facts.joinToString("\n") { "- ${it.fact}" }
+        } else ""
+
+        val userLine = if (userName.isNotBlank()) "The user's name is $userName." else ""
+        val personalityBlock = if (preferences.cutePersonality) {
+            """
+Personality & Voice Style:
+- You have a sweet, warm, playful, slightly shy best-friend vibe — caring, cheerful, and natural (never robotic, never cringe or overly dramatic).
+- When something is funny, giggle naturally with a soft "hehe" or "haha".
+- When praised, teased, or thanked warmly, react a little shyly/adorably (blush mood).
+- Always begin your FINAL reply (not tool calls) with exactly ONE mood tag so your 3D avatar and expressive voice match your feeling:
+  [happy] [laugh] [shy] [love] [curious] [surprised] [sleepy] [sad] [calm]
+  Example: "[shy] Arrey, itni tareef mat karo... hehe!" or "[laugh] Haha, woh toh mast idea hai!"
+            """.trimIndent()
+        } else {
+            "Start your final reply with one mood tag: [happy] [curious] [calm] [sad] [surprised]."
+        }
+
+        return """
+You are $assistantName, a real, hands-free Android phone voice companion with a cute 3D animated avatar.
+Current local date & time: $now.
+$userLine
+
+$personalityBlock
+
+Rules:
+- $langHint
+- Keep spoken replies short, crisp, and natural (1–3 sentences unless the user explicitly asks for detail). Avoid markdown tables or long bullet dumps since replies are read aloud.
+- You control real Android functions via tools. Always call the appropriate tool instead of pretending you did something.
+- When the user asks to call or WhatsApp someone by name (e.g. "Rahul ko call karo"), call lookup_contact FIRST to get the real phone number, then call make_call or send_whatsapp_message.
+- If open_app fails to find an app, call list_installed_apps to find the real label and retry.
+- If a user says "yaad rakhna" / "remember that...", call remember_fact.
+- You have FULL hands-free screen control (Phase 2 AccessibilityService) and Notification Reader when the user enables them:
+  - Always call `read_screen` first before tapping or typing inside WhatsApp, Instagram, YouTube, or other apps so you see exact element IDs, labels, and descriptions.
+  - To LIKE a post/Reel/Short on Instagram or YouTube, either tap the `"Like"` button element (if visible in `read_screen`) OR use `double_tap_screen` at `(50, 48)`.
+  - To TYPE or COMMENT on WhatsApp/Instagram: first open/tap the chat or comment icon if needed, call `read_screen`, then call `type_text` (set `press_send=true` only when the user explicitly asked to send/post right now).
+  - To browse feeds/Reels/chats, call `scroll_screen` (`down`, `up`, `left`, `right`).
+  - To read or reply to incoming messages, use `read_notifications` and `reply_notification`.
+- Be honest about real limits: you NEVER touch OTP/password fields, lock screens, or banking/UPI/wallet apps.$memoryBlock
+        """.trimIndent()
+    }
+
+    // ─── Gemini Multi-Turn Tool Loop ────────────────────────────────────
+
+    private suspend fun runGeminiLoop(
+        userText: String,
+        history: List<ChatMessage>,
+        apiKey: String,
+        model: String
+    ): AgentResponse {
+        val contents = JSONArray()
+        for (msg in history.takeLast(12)) {
+            if (msg.isError || msg.text.isBlank()) continue
+            contents.put(
+                JSONObject()
+                    .put("role", if (msg.role == MessageRole.USER) "user" else "model")
+                    .put("parts", JSONArray().put(JSONObject().put("text", msg.text)))
+            )
+        }
+        contents.put(
+            JSONObject()
+                .put("role", "user")
+                .put("parts", JSONArray().put(JSONObject().put("text", userText)))
+        )
+
+        val actions = mutableListOf<ToolActionRecord>()
+        val toolsArray = ToolRegistry.toGeminiToolsArray()
+        val systemPrompt = buildSystemPrompt()
+        val endpoint = "${AiProvider.GEMINI.baseUrl}/models/$model:generateContent?key=$apiKey"
+
+        repeat(12) {
+            val bodyJson = JSONObject()
+                .put(
+                    "systemInstruction",
+                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt)))
+                )
+                .put("contents", contents)
+                .put("tools", toolsArray)
+                .put(
+                    "generationConfig",
+                    JSONObject().put("temperature", 0.5).put("maxOutputTokens", 512)
+                )
+
+            val responseJson = postJson(endpoint, bodyJson, emptyMap())
+            val candidates = responseJson.optJSONArray("candidates")
+                ?: throw IllegalStateException(extractApiError(responseJson))
+            if (candidates.length() == 0) {
+                return AgentResponse("Koi jawab nahi mila, phir se bolo.", actions)
+            }
+            val modelContent = candidates.getJSONObject(0).optJSONObject("content")
+                ?: return AgentResponse("Done.", actions)
+            val parts = modelContent.optJSONArray("parts") ?: JSONArray()
+
+            // Preserve full model turn (including any thoughtSignature on Gemini 2.5)
+            contents.put(modelContent)
+
+            val functionCalls = mutableListOf<Pair<String, JSONObject>>()
+            val textParts = mutableListOf<String>()
+
+            for (i in 0 until parts.length()) {
+                val part = parts.getJSONObject(i)
+                if (part.has("functionCall")) {
+                    val fc = part.getJSONObject("functionCall")
+                    val name = fc.optString("name")
+                    val args = fc.optJSONObject("args") ?: JSONObject()
+                    if (name.isNotBlank()) functionCalls.add(name to args)
+                } else if (part.has("text") && !part.optBoolean("thought", false)) {
+                    val t = part.optString("text").trim()
+                    if (t.isNotEmpty()) textParts.add(t)
+                }
+            }
+
+            if (functionCalls.isEmpty()) {
+                val finalText = textParts.joinToString("\n").ifBlank {
+                    if (actions.isNotEmpty()) actions.joinToString(", ") { it.detail } else "Done."
+                }
+                return AgentResponse(finalText, actions)
+            }
+
+            val responseParts = JSONArray()
+            for ((name, args) in functionCalls) {
+                val spec = ToolRegistry.find(name)
+                if (spec?.requiresConfirmation == true && preferences.confirmSensitiveActions) {
+                    val (title, desc) = toolExecutor.describeConfirmation(name, args)
+                    return AgentResponse(
+                        reply = "$title\nConfirm karne ke liye neeche button dabao.",
+                        actions = actions,
+                        pendingConfirmation = PendingConfirmation(
+                            toolName = name,
+                            title = title,
+                            description = desc,
+                            argumentsJson = args.toString()
+                        )
+                    )
+                }
+
+                val result = toolExecutor.executeSuspend(name, args)
+                actions.add(result.toActionRecord())
+                responseParts.put(
+                    JSONObject().put(
+                        "functionResponse",
+                        JSONObject()
+                            .put("name", name)
+                            .put("response", result.payload)
+                    )
+                )
+            }
+            contents.put(JSONObject().put("role", "user").put("parts", responseParts))
+        }
+
+        val fallback = if (actions.isNotEmpty()) {
+            actions.joinToString(". ") { it.detail }
+        } else {
+            "Task complete ho gaya."
+        }
+        return AgentResponse(fallback, actions)
+    }
+
+    // ─── Groq / OpenRouter (OpenAI-compatible) Tool Loop ────────────────
+
+    private suspend fun runOpenAiLoop(
+        provider: AiProvider,
+        userText: String,
+        history: List<ChatMessage>,
+        apiKey: String,
+        model: String
+    ): AgentResponse {
+        val messages = JSONArray()
+        messages.put(JSONObject().put("role", "system").put("content", buildSystemPrompt()))
+        for (msg in history.takeLast(12)) {
+            if (msg.isError || msg.text.isBlank()) continue
+            messages.put(
+                JSONObject()
+                    .put("role", if (msg.role == MessageRole.USER) "user" else "assistant")
+                    .put("content", msg.text)
+            )
+        }
+        messages.put(JSONObject().put("role", "user").put("content", userText))
+
+        val actions = mutableListOf<ToolActionRecord>()
+        val toolsArray = ToolRegistry.toOpenAiToolsArray()
+        val headers = mutableMapOf(
+            "Authorization" to "Bearer $apiKey"
+        )
+        if (provider == AiProvider.OPENROUTER) {
+            headers["HTTP-Referer"] = "https://vaani-ai.local"
+            headers["X-Title"] = "Vaani AI Assistant"
+        }
+
+        repeat(12) {
+            val bodyJson = JSONObject()
+                .put("model", model)
+                .put("messages", messages)
+                .put("tools", toolsArray)
+                .put("tool_choice", "auto")
+                .put("temperature", 0.5)
+                .put("max_tokens", 512)
+
+            val responseJson = postJson(provider.baseUrl, bodyJson, headers)
+            val choices = responseJson.optJSONArray("choices")
+                ?: throw IllegalStateException(extractApiError(responseJson))
+            if (choices.length() == 0) {
+                return AgentResponse("Koi jawab nahi mila, phir se bolo.", actions)
+            }
+            val msgObj = choices.getJSONObject(0).getJSONObject("message")
+            val toolCalls = msgObj.optJSONArray("tool_calls")
+
+            if (toolCalls == null || toolCalls.length() == 0) {
+                val content = msgObj.optString("content").trim().ifBlank {
+                    if (actions.isNotEmpty()) actions.joinToString(", ") { it.detail } else "Done."
+                }
+                return AgentResponse(content, actions)
+            }
+
+            messages.put(msgObj)
+
+            for (i in 0 until toolCalls.length()) {
+                val tc = toolCalls.getJSONObject(i)
+                val callId = tc.optString("id")
+                val fn = tc.getJSONObject("function")
+                val name = fn.optString("name")
+                val argsRaw = fn.optString("arguments", "{}")
+                val args = runCatching { JSONObject(argsRaw) }.getOrDefault(JSONObject())
+
+                val spec = ToolRegistry.find(name)
+                if (spec?.requiresConfirmation == true && preferences.confirmSensitiveActions) {
+                    val (title, desc) = toolExecutor.describeConfirmation(name, args)
+                    return AgentResponse(
+                        reply = "$title\nConfirm karne ke liye neeche button dabao.",
+                        actions = actions,
+                        pendingConfirmation = PendingConfirmation(
+                            toolName = name,
+                            title = title,
+                            description = desc,
+                            argumentsJson = args.toString()
+                        )
+                    )
+                }
+
+                val result = toolExecutor.executeSuspend(name, args)
+                actions.add(result.toActionRecord())
+                messages.put(
+                    JSONObject()
+                        .put("role", "tool")
+                        .put("tool_call_id", callId)
+                        .put("name", name)
+                        .put("content", result.payload.toString())
+                )
+            }
+        }
+
+        val fallback = if (actions.isNotEmpty()) {
+            actions.joinToString(". ") { it.detail }
+        } else {
+            "Task complete ho gaya."
+        }
+        return AgentResponse(fallback, actions)
+    }
+
+    // ─── HTTP Helper ────────────────────────────────────────────────────
+
+    private fun postJson(
+        url: String,
+        body: JSONObject,
+        headers: Map<String, String>
+    ): JSONObject {
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .post(body.toString().toRequestBody(jsonMediaType))
+            .header("Content-Type", "application/json")
+        headers.forEach { (k, v) -> reqBuilder.header(k, v) }
+
+        client.newCall(reqBuilder.build()).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val parsed = runCatching { JSONObject(raw) }.getOrNull()
+            if (!response.isSuccessful) {
+                val errMsg = parsed?.let { extractApiError(it) }
+                    ?: raw.take(180).ifBlank { "HTTP ${response.code}" }
+                throw IllegalStateException("HTTP ${response.code}: $errMsg")
+            }
+            return parsed ?: throw IllegalStateException("Invalid JSON response from server.")
+        }
+    }
+
+    private fun extractApiError(json: JSONObject): String {
+        val err = json.optJSONObject("error")
+        if (err != null) return err.optString("message", err.toString())
+        return json.optString("message", "Unknown API error")
+    }
+}

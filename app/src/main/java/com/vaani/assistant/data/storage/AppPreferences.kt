@@ -1,0 +1,118 @@
+package com.vaani.assistant.data.storage
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.vaani.assistant.data.model.AiProvider
+import com.vaani.assistant.data.model.GeminiVoice
+import com.vaani.assistant.data.model.VoiceEngine
+import com.vaani.assistant.data.model.VoiceLanguage
+
+class AppPreferences(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences("vaani_prefs", Context.MODE_PRIVATE)
+
+    var provider: AiProvider
+        get() {
+            val raw = prefs.getString(KEY_PROVIDER, AiProvider.GEMINI.name)
+            return AiProvider.entries.firstOrNull { it.name == raw } ?: AiProvider.GEMINI
+        }
+        set(value) = prefs.edit().putString(KEY_PROVIDER, value.name).apply()
+
+    fun getApiKey(provider: AiProvider): String =
+        prefs.getString("api_key_${provider.name}", "")?.trim() ?: ""
+
+    fun setApiKey(provider: AiProvider, key: String) {
+        prefs.edit().putString("api_key_${provider.name}", key.trim()).apply()
+    }
+
+    fun getModel(provider: AiProvider): String {
+        val saved = prefs.getString("model_${provider.name}", "")?.trim()
+        return if (saved.isNullOrEmpty()) provider.defaultModel else saved
+    }
+
+    fun setModel(provider: AiProvider, model: String) {
+        prefs.edit().putString("model_${provider.name}", model.trim()).apply()
+    }
+
+    val activeApiKey: String
+        get() = getApiKey(provider)
+
+    val activeModel: String
+        get() = getModel(provider)
+
+    val hasActiveApiKey: Boolean
+        get() = activeApiKey.isNotBlank()
+
+    // Expressive Voice settings
+    var voiceEngine: VoiceEngine
+        get() {
+            val raw = prefs.getString(KEY_VOICE_ENGINE, VoiceEngine.GEMINI_TTS.name)
+            return VoiceEngine.entries.firstOrNull { it.name == raw } ?: VoiceEngine.GEMINI_TTS
+        }
+        set(value) = prefs.edit().putString(KEY_VOICE_ENGINE, value.name).apply()
+
+    var geminiVoice: GeminiVoice
+        get() {
+            val raw = prefs.getString(KEY_GEMINI_VOICE, GeminiVoice.LEDA.name)
+            return GeminiVoice.entries.firstOrNull { it.name == raw } ?: GeminiVoice.LEDA
+        }
+        set(value) = prefs.edit().putString(KEY_GEMINI_VOICE, value.name).apply()
+
+    var elevenLabsApiKey: String
+        get() = prefs.getString(KEY_ELEVENLABS_KEY, "")?.trim() ?: ""
+        set(value) = prefs.edit().putString(KEY_ELEVENLABS_KEY, value.trim()).apply()
+
+    var elevenLabsVoiceId: String
+        get() = prefs.getString(KEY_ELEVENLABS_VOICE_ID, DEFAULT_ELEVENLABS_VOICE)?.trim()
+            .takeUnless { it.isNullOrEmpty() } ?: DEFAULT_ELEVENLABS_VOICE
+        set(value) = prefs.edit().putString(KEY_ELEVENLABS_VOICE_ID, value.trim()).apply()
+
+    var cutePersonality: Boolean
+        get() = prefs.getBoolean(KEY_CUTE_PERSONALITY, true)
+        set(value) = prefs.edit().putBoolean(KEY_CUTE_PERSONALITY, value).apply()
+
+    var voiceLanguage: VoiceLanguage
+        get() {
+            val raw = prefs.getString(KEY_LANGUAGE, VoiceLanguage.HINGLISH.name)
+            return VoiceLanguage.entries.firstOrNull { it.name == raw } ?: VoiceLanguage.HINGLISH
+        }
+        set(value) = prefs.edit().putString(KEY_LANGUAGE, value.name).apply()
+
+    var autoSpeak: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_SPEAK, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_SPEAK, value).apply()
+
+    var confirmSensitiveActions: Boolean
+        get() = prefs.getBoolean(KEY_CONFIRM_SENSITIVE, true)
+        set(value) = prefs.edit().putBoolean(KEY_CONFIRM_SENSITIVE, value).apply()
+
+    var bubbleEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BUBBLE_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_BUBBLE_ENABLED, value).apply()
+
+    var userName: String
+        get() = prefs.getString(KEY_USER_NAME, "")?.trim() ?: ""
+        set(value) = prefs.edit().putString(KEY_USER_NAME, value.trim()).apply()
+
+    var assistantName: String
+        get() = prefs.getString(KEY_ASSISTANT_NAME, "Vaani")?.trim().takeUnless { it.isNullOrEmpty() } ?: "Vaani"
+        set(value) = prefs.edit().putString(KEY_ASSISTANT_NAME, value.trim()).apply()
+
+    companion object {
+        private const val KEY_PROVIDER = "active_provider"
+        private const val KEY_VOICE_ENGINE = "voice_engine"
+        private const val KEY_GEMINI_VOICE = "gemini_voice"
+        private const val KEY_ELEVENLABS_KEY = "elevenlabs_api_key"
+        private const val KEY_ELEVENLABS_VOICE_ID = "elevenlabs_voice_id"
+        private const val KEY_CUTE_PERSONALITY = "cute_personality"
+        private const val KEY_LANGUAGE = "voice_language"
+        private const val KEY_AUTO_SPEAK = "auto_speak"
+        private const val KEY_CONFIRM_SENSITIVE = "confirm_sensitive"
+        private const val KEY_BUBBLE_ENABLED = "bubble_enabled"
+        private const val KEY_USER_NAME = "user_name"
+        private const val KEY_ASSISTANT_NAME = "assistant_name"
+        // Default warm friendly ElevenLabs premade voice (user can swap anytime)
+        const val DEFAULT_ELEVENLABS_VOICE = "cgSgspJ2msm6clMCkdW9"
+    }
+}

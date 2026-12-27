@@ -1,0 +1,443 @@
+package com.vaani.assistant.voice
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.media.MediaPlayer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.util.Base64
+import com.vaani.assistant.data.model.AiProvider
+import com.vaani.assistant.data.model.AvatarEmotion
+import com.vaani.assistant.data.model.VoiceEngine
+import com.vaani.assistant.data.storage.AppPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+import kotlin.math.sqrt
+
+/**
+ * Expressive multi-engine TTS:
+ *  1) Gemini 2.5 Native TTS (uses same Gemini API key; real giggles/smiles/shy tone + live PCM lip-sync!)
+ *  2) ElevenLabs Flash v2.5 (optional ultra-real expressive voice)
+ *  3) Emotion-tuned Android TextToSpeech (instant offline fallback)
+ */
+class ExpressiveVoiceEngine(
+    private val context: Context,
+    private val preferences: AppPreferences
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .build()
+    private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+
+    private var androidTts: TextToSpeech? = null
+    private var androidTtsReady = false
+    private var speakJob: Job? = null
+    private var activeTrack: AudioTrack? = null
+    private var activePlayer: MediaPlayer? = null
+
+    private val _isSpeaking = MutableStateFlow(false)
+    val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
+
+    private val _speechAmplitude = MutableStateFlow(0f)
+    val speechAmplitude: StateFlow<Float> = _speechAmplitude.asStateFlow()
+
+    init {
+        androidTts = TextToSpeech(context.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                androidTtsReady = true
+                androidTts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        _isSpeaking.value = true
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        _isSpeaking.value = false
+                        _speechAmplitude.value = 0f
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        _isSpeaking.value = false
+                        _speechAmplitude.value = 0f
+                    }
+                })
+            }
+        }
+    }
+
+    fun speak(text: String, emotion: AvatarEmotion, languageCode: String) {
+        stop()
+        val clean = cleanForSpeech(text)
+        if (clean.isEmpty()) return
+
+        speakJob = scope.launch {
+            val engine = preferences.voiceEngine
+            val geminiKey = preferences.getApiKey(AiProvider.GEMINI)
+            val elevenKey = preferences.elevenLabsApiKey
+
+            val played = when (engine) {
+                VoiceEngine.ELEVENLABS -> {
+                    (elevenKey.isNotBlank() && tryElevenLabs(clean, emotion, elevenKey)) ||
+                        (geminiKey.isNotBlank() && tryGeminiTts(clean, emotion, geminiKey))
+                }
+                VoiceEngine.GEMINI_TTS -> {
+                    (geminiKey.isNotBlank() && tryGeminiTts(clean, emotion, geminiKey)) ||
+                        (elevenKey.isNotBlank() && tryElevenLabs(clean, emotion, elevenKey))
+                }
+                VoiceEngine.ANDROID_TTS -> false
+            }
+
+            if (!played && isActive) {
+                speakWithAndroidTts(clean, emotion, languageCode)
+            }
+        }
+    }
+
+    fun stop() {
+        speakJob?.cancel()
+        speakJob = null
+        runCatching {
+            activeTrack?.pause()
+            activeTrack?.flush()
+            activeTrack?.release()
+            activeTrack = null
+        }
+        runCatching {
+            activePlayer?.stop()
+            activePlayer?.release()
+            activePlayer = null
+        }
+        runCatching { androidTts?.stop() }
+        _isSpeaking.value = false
+        _speechAmplitude.value = 0f
+    }
+
+    fun release() {
+        stop()
+        runCatching {
+            androidTts?.shutdown()
+            androidTts = null
+        }
+        scope.cancel()
+    }
+
+    // ─── Gemini 2.5 Native Expressive TTS (PCM 24kHz + True Lip-Sync) ───
+
+    private suspend fun tryGeminiTts(text: String, emotion: AvatarEmotion, apiKey: String): Boolean {
+        val pcmPair = runCatching {
+            val stylePrompt = buildEmotionStylePrompt(emotion)
+            val prompt = "$stylePrompt\nSay this naturally: $text"
+            val voiceName = preferences.geminiVoice.apiName
+
+            val body = JSONObject()
+                .put(
+                    "contents",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "parts",
+                            JSONArray().put(JSONObject().put("text", prompt))
+                        )
+                    )
+                )
+                .put(
+                    "generationConfig",
+                    JSONObject()
+                        .put("responseModalities", JSONArray().put("AUDIO"))
+                        .put(
+                            "speechConfig",
+                            JSONObject().put(
+                                "voiceConfig",
+                                JSONObject().put(
+                                    "prebuiltVoiceConfig",
+                                    JSONObject().put("voiceName", voiceName)
+                                )
+                            )
+                        )
+                )
+
+            val url = "${AiProvider.GEMINI.baseUrl}/models/gemini-2.5-flash-preview-tts:generateContent?key=$apiKey"
+            val req = Request.Builder()
+                .url(url)
+                .post(body.toString().toRequestBody(jsonMedia))
+                .build()
+
+            http.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@use null
+                val raw = res.body?.string().orEmpty()
+                val json = JSONObject(raw)
+                val candidates = json.optJSONArray("candidates") ?: return@use null
+                if (candidates.length() == 0) return@use null
+                val parts = candidates.getJSONObject(0)
+                    .optJSONObject("content")
+                    ?.optJSONArray("parts") ?: return@use null
+
+                var audioDataBase64: String? = null
+                var mimeType = "audio/L16;rate=24000"
+                for (i in 0 until parts.length()) {
+                    val inline = parts.getJSONObject(i).optJSONObject("inlineData")
+                    if (inline != null) {
+                        audioDataBase64 = inline.optString("data")
+                        mimeType = inline.optString("mimeType", mimeType)
+                        break
+                    }
+                }
+                if (audioDataBase64.isNullOrBlank()) return@use null
+
+                val pcmBytes = Base64.decode(audioDataBase64, Base64.DEFAULT)
+                val sampleRate = Regex("rate=(\\d+)").find(mimeType)?.groupValues?.get(1)?.toIntOrNull() ?: 24000
+                pcmBytes to sampleRate
+            }
+        }.getOrNull() ?: return false
+
+        playPcmWithLipSync(pcmPair.first, pcmPair.second)
+        return true
+    }
+
+    private suspend fun playPcmWithLipSync(pcmBytes: ByteArray, sampleRate: Int) {
+        if (pcmBytes.size < 4) return
+        val minBuf = AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(4096)
+
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(minBuf)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        activeTrack = track
+        _isSpeaking.value = true
+        track.play()
+
+        try {
+            val chunkSize = 1600 // ~33ms at 24kHz 16-bit mono
+            var offset = 0
+            val shortBuf = ByteBuffer.allocate(chunkSize).order(ByteOrder.LITTLE_ENDIAN)
+            while (offset < pcmBytes.size && activeTrack === track) {
+                val len = (pcmBytes.size - offset).coerceAtMost(chunkSize)
+                // Compute true live RMS amplitude for lip-sync mouth movement
+                val sampleCount = len / 2
+                if (sampleCount > 0) {
+                    shortBuf.clear()
+                    shortBuf.put(pcmBytes, offset, sampleCount * 2)
+                    shortBuf.flip()
+                    var sumSq = 0.0
+                    for (i in 0 until sampleCount) {
+                        val s = shortBuf.short.toDouble() / 32768.0
+                        sumSq += s * s
+                    }
+                    val rms = sqrt(sumSq / sampleCount).toFloat()
+                    _speechAmplitude.value = (rms * 4.2f).coerceIn(0f, 1f)
+                }
+                track.write(pcmBytes, offset, len)
+                offset += len
+            }
+            // Let tail buffer drain smoothly
+            delay(180)
+        } finally {
+            runCatching {
+                track.stop()
+                track.release()
+            }
+            if (activeTrack === track) {
+                activeTrack = null
+                _isSpeaking.value = false
+                _speechAmplitude.value = 0f
+            }
+        }
+    }
+
+    // ─── ElevenLabs Flash v2.5 (Optional Expressive Voice) ──────────────
+
+    private suspend fun tryElevenLabs(text: String, emotion: AvatarEmotion, apiKey: String): Boolean {
+        val tempFile = runCatching {
+            val voiceId = preferences.elevenLabsVoiceId
+            val (stability, style) = when (emotion) {
+                AvatarEmotion.LAUGH -> 0.30 to 0.72
+                AvatarEmotion.SHY -> 0.38 to 0.62
+                AvatarEmotion.LOVE -> 0.40 to 0.65
+                AvatarEmotion.HAPPY -> 0.35 to 0.58
+                AvatarEmotion.SURPRISED -> 0.28 to 0.70
+                AvatarEmotion.SLEEPY -> 0.62 to 0.25
+                AvatarEmotion.SAD -> 0.52 to 0.35
+                else -> 0.44 to 0.48
+            }
+
+            val body = JSONObject()
+                .put("text", text)
+                .put("model_id", "eleven_flash_v2_5")
+                .put(
+                    "voice_settings",
+                    JSONObject()
+                        .put("stability", stability)
+                        .put("similarity_boost", 0.78)
+                        .put("style", style)
+                        .put("use_speaker_boost", true)
+                )
+
+            val url = "https://api.elevenlabs.io/v1/text-to-speech/$voiceId"
+            val req = Request.Builder()
+                .url(url)
+                .header("xi-api-key", apiKey)
+                .header("Accept", "audio/mpeg")
+                .post(body.toString().toRequestBody(jsonMedia))
+                .build()
+
+            http.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@use null
+                val bytes = res.body?.bytes() ?: return@use null
+                if (bytes.size < 512) return@use null
+
+                val file = File(context.cacheDir, "vaani_tts_${System.currentTimeMillis()}.mp3")
+                file.writeBytes(bytes)
+                file
+            }
+        }.getOrNull() ?: return false
+
+        playMp3File(tempFile)
+        return true
+    }
+
+    private suspend fun playMp3File(file: File) {
+        val player = MediaPlayer()
+        activePlayer = player
+        var finished = false
+        try {
+            player.setDataSource(file.absolutePath)
+            player.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            player.setOnCompletionListener { finished = true }
+            player.setOnErrorListener { _, _, _ ->
+                finished = true
+                true
+            }
+            player.prepare()
+            _isSpeaking.value = true
+            player.start()
+
+            // Smooth lip-sync envelope while MP3 plays
+            var tick = 0
+            while (!finished && activePlayer === player) {
+                val wave = ((kotlin.math.sin(tick * 0.75) + 1.0) * 0.35 + (kotlin.math.sin(tick * 1.9) + 1.0) * 0.15)
+                _speechAmplitude.value = wave.toFloat().coerceIn(0.15f, 0.92f)
+                tick++
+                delay(55)
+            }
+        } finally {
+            runCatching { player.release() }
+            runCatching { file.delete() }
+            if (activePlayer === player) {
+                activePlayer = null
+                _isSpeaking.value = false
+                _speechAmplitude.value = 0f
+            }
+        }
+    }
+
+    // ─── Offline Emotion-Tuned Android TTS Fallback ─────────────────────
+
+    private suspend fun speakWithAndroidTts(text: String, emotion: AvatarEmotion, languageCode: String) {
+        if (!androidTtsReady) return
+        val hasDevanagari = text.any { it in '\u0900'..'\u097F' }
+        val targetLang = if (hasDevanagari) "hi-IN" else if (languageCode == "en-US") "en-US" else "en-IN"
+        val res = androidTts?.setLanguage(Locale.forLanguageTag(targetLang))
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            androidTts?.setLanguage(Locale("en", "IN"))
+        }
+
+        val (pitch, rate) = when (emotion) {
+            AvatarEmotion.LAUGH -> 1.18f to 1.09f
+            AvatarEmotion.SHY -> 1.15f to 0.93f
+            AvatarEmotion.LOVE -> 1.13f to 0.96f
+            AvatarEmotion.HAPPY -> 1.12f to 1.04f
+            AvatarEmotion.SURPRISED -> 1.20f to 1.06f
+            AvatarEmotion.SLEEPY -> 1.00f to 0.88f
+            AvatarEmotion.SAD -> 1.02f to 0.92f
+            else -> 1.10f to 1.01f
+        }
+        androidTts?.setPitch(pitch)
+        androidTts?.setSpeechRate(rate)
+        androidTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
+
+        // Drive gentle mouth animation while Android TTS is active
+        var tick = 0
+        delay(80)
+        while (_isSpeaking.value && tick < 400) {
+            val wave = ((kotlin.math.sin(tick * 0.9) + 1.0) * 0.32 + 0.18).toFloat()
+            _speechAmplitude.value = wave.coerceIn(0f, 0.85f)
+            tick++
+            delay(55)
+        }
+        _speechAmplitude.value = 0f
+    }
+
+    private fun buildEmotionStylePrompt(emotion: AvatarEmotion): String {
+        val personality = if (preferences.cutePersonality) {
+            "in a sweet, warm, playful young human voice like a close cute best friend"
+        } else {
+            "in a warm, natural, calm human voice"
+        }
+        val feeling = when (emotion) {
+            AvatarEmotion.LAUGH -> "laughing softly with a cute natural giggle and bright cheerful smile"
+            AvatarEmotion.SHY -> "speaking shyly, softly, slightly blushing with a gentle adorable smile"
+            AvatarEmotion.LOVE -> "speaking warmly, affectionately, with a tender smile"
+            AvatarEmotion.HAPPY -> "smiling brightly, sounding happy and upbeat"
+            AvatarEmotion.SURPRISED -> "sounding pleasantly surprised and playfully curious"
+            AvatarEmotion.SLEEPY -> "speaking softly and cozily with a sleepy yawn vibe"
+            AvatarEmotion.SAD -> "speaking gently, softly and empathetically"
+            AvatarEmotion.CURIOUS -> "sounding genuinely curious and friendly"
+            else -> "sounding natural, warm and friendly"
+        }
+        return "Read aloud $personality, $feeling. If there is Hindi or Hinglish, pronounce it naturally like a real Indian speaker."
+    }
+
+    private fun cleanForSpeech(text: String): String = text
+        .replace(Regex("[*_`#>]"), "")
+        .replace(Regex("[\\uD83C-\\uDBFF\\uDC00-\\uDFFF]+"), "") // strip raw emoji surrogates
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .take(480)
+}

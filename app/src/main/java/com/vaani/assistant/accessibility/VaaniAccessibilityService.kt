@@ -1,0 +1,436 @@
+package com.vaani.assistant.accessibility
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.Context
+import android.graphics.Path
+import android.graphics.Rect
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Hands-free screen control service (Phase 2).
+ * Reads the active screen UI hierarchy and executes tap, double-tap, scroll,
+ * typing, and global navigation actions when explicitly commanded by the user.
+ *
+ * Security boundaries: automatically refuses to inspect or interact with
+ * banking/UPI/wallet apps, password fields, or the lock screen.
+ */
+class VaaniAccessibilityService : AccessibilityService() {
+
+    private val nodeCache = ConcurrentHashMap<Int, AccessibilityNodeInfo>()
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // We pull fresh trees on demand when the user issues a command.
+    }
+
+    override fun onInterrupt() {}
+
+    override fun onDestroy() {
+        super.onDestroy()
+        clearCache()
+        if (instance === this) instance = null
+    }
+
+    private fun clearCache() {
+        nodeCache.clear()
+    }
+
+    private fun isBlockedPackage(pkg: String?): Boolean {
+        if (pkg.isNullOrBlank()) return false
+        val low = pkg.lowercase()
+        return blockedPackages.any { low == it || low.contains(it) }
+    }
+
+    // ─── Screen Reading ─────────────────────────────────────────────────
+
+    fun readScreenJson(): JSONObject {
+        val root = rootInActiveWindow
+            ?: return JSONObject()
+                .put("ok", false)
+                .put("message", "No active screen content available right now.")
+
+        val pkg = root.packageName?.toString().orEmpty()
+        if (isBlockedPackage(pkg)) {
+            return JSONObject()
+                .put("ok", false)
+                .put("package", pkg)
+                .put("message", "For your safety, Vaani does not read or control banking, UPI, or wallet apps.")
+        }
+
+        clearCache()
+        val items = JSONArray()
+        val metrics = resources.displayMetrics
+        val sw = metrics.widthPixels.coerceAtLeast(1)
+        val sh = metrics.heightPixels.coerceAtLeast(1)
+
+        var nextId = 1
+        fun traverse(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 22 || items.length() >= 85) return
+            if (!node.isVisibleToUser) return
+            // Skip password fields completely for security
+            if (node.isPassword) return
+
+            val text = node.text?.toString()?.trim().orEmpty()
+            val desc = node.contentDescription?.toString()?.trim().orEmpty()
+            val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                node.hintText?.toString()?.trim().orEmpty()
+            } else ""
+            val clickable = node.isClickable
+            val editable = node.isEditable
+            val scrollable = node.isScrollable
+
+            val isInteresting = text.isNotEmpty() || desc.isNotEmpty() || hint.isNotEmpty() || editable || clickable
+            if (isInteresting && !(text.isEmpty() && desc.isEmpty() && hint.isEmpty() && !editable)) {
+                val rect = Rect()
+                node.getBoundsInScreen(rect)
+                if (rect.width() > 4 && rect.height() > 4) {
+                    val id = nextId++
+                    nodeCache[id] = node
+                    val cxPct = ((rect.centerX().toFloat() / sw) * 100).toInt().coerceIn(0, 100)
+                    val cyPct = ((rect.centerY().toFloat() / sh) * 100).toInt().coerceIn(0, 100)
+                    val obj = JSONObject()
+                        .put("id", id)
+                        .put("cx_pct", cxPct)
+                        .put("cy_pct", cyPct)
+                    if (text.isNotEmpty()) obj.put("text", text.take(120))
+                    if (desc.isNotEmpty() && desc != text) obj.put("desc", desc.take(120))
+                    if (hint.isNotEmpty() && hint != text) obj.put("hint", hint.take(80))
+                    if (editable) obj.put("editable", true)
+                    if (clickable) obj.put("clickable", true)
+                    if (scrollable) obj.put("scrollable", true)
+                    items.put(obj)
+                }
+            }
+
+            for (i in 0 until node.childCount) {
+                traverse(node.getChild(i), depth + 1)
+            }
+        }
+
+        traverse(root, 0)
+        return JSONObject()
+            .put("ok", true)
+            .put("package", pkg)
+            .put("element_count", items.length())
+            .put("elements", items)
+            .put("message", "Read ${items.length()} screen element(s) from $pkg.")
+    }
+
+    // ─── Tap Element (node_id OR text/desc OR fallback gesture) ──────────
+
+    suspend fun tapElement(nodeId: Int?, targetText: String): JSONObject {
+        val root = rootInActiveWindow
+            ?: return failJson("No active screen found.")
+        val pkg = root.packageName?.toString().orEmpty()
+        if (isBlockedPackage(pkg)) {
+            return failJson("Blocked on banking/UPI/wallet app for your safety.")
+        }
+
+        val node: AccessibilityNodeInfo? = when {
+            nodeId != null && nodeCache.containsKey(nodeId) -> nodeCache[nodeId]
+            targetText.isNotBlank() -> findNodeByText(root, targetText.trim())
+            else -> null
+        }
+
+        if (node == null) {
+            return failJson(
+                if (targetText.isNotBlank()) "Could not find element matching '$targetText'. Call read_screen first."
+                else "Provide node_id or target_text."
+            )
+        }
+
+        if (node.isPassword) return failJson("Cannot interact with password fields.")
+
+        // Try direct ACTION_CLICK on node or nearest clickable ancestor
+        var current: AccessibilityNodeInfo? = node
+        var hops = 0
+        while (current != null && hops < 5) {
+            if (current.isClickable) {
+                if (current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    val label = node.text?.toString() ?: node.contentDescription?.toString() ?: targetText.ifBlank { "element" }
+                    return okJson("Tapped '${label.take(40)}'.")
+                }
+                break
+            }
+            current = current.parent
+            hops++
+        }
+
+        // Fallback: tap exact center coordinates with GestureDescription (works on custom Compose/IG icons!)
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        if (rect.width() <= 0 || rect.height() <= 0) {
+            return failJson("Element bounds are empty.")
+        }
+        val tapped = performTapGesture(rect.centerX().toFloat(), rect.centerY().toFloat())
+        val label = node.text?.toString() ?: node.contentDescription?.toString() ?: targetText.ifBlank { "element" }
+        return if (tapped) okJson("Tapped '${label.take(40)}'.") else failJson("Tap gesture failed.")
+    }
+
+    // ─── Type Text into Editable Field (WhatsApp / Insta comments / search) ─
+
+    suspend fun typeText(
+        text: String,
+        nodeId: Int?,
+        fieldHint: String,
+        pressSend: Boolean
+    ): JSONObject {
+        val root = rootInActiveWindow ?: return failJson("No active screen found.")
+        val pkg = root.packageName?.toString().orEmpty()
+        if (isBlockedPackage(pkg)) {
+            return failJson("Blocked on banking/UPI/wallet app for your safety.")
+        }
+
+        val target: AccessibilityNodeInfo? = when {
+            nodeId != null && nodeCache.containsKey(nodeId) -> nodeCache[nodeId]
+            fieldHint.isNotBlank() -> findEditableByHint(root, fieldHint.trim())
+            else -> root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+                ?: findFirstEditable(root)
+        }
+
+        if (target == null) {
+            return failJson("No text input box found on screen. Tap the input/comment field first.")
+        }
+        if (target.isPassword) {
+            return failJson("For your safety, Vaani never types into password fields.")
+        }
+
+        // Ensure focus before setting text
+        target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val rect = Rect()
+        target.getBoundsInScreen(rect)
+        if (rect.width() > 0 && rect.height() > 0) {
+            performTapGesture(rect.centerX().toFloat(), rect.centerY().toFloat())
+        }
+
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }
+        val typed = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (!typed) {
+            return failJson("Could not type into the selected input field.")
+        }
+
+        var sendNote = ""
+        if (pressSend) {
+            // Try IME Enter action on Android 11+ or look for Send/Post button
+            val imeAction = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+            } else false
+
+            if (imeAction) {
+                sendNote = " and submitted"
+            } else {
+                val freshRoot = rootInActiveWindow
+                val sendBtn = freshRoot?.let {
+                    listOf("Send", "Post", "Reply", "Search", "Done")
+                        .firstNotNullOfOrNull { label -> findNodeByText(it, label) }
+                }
+                if (sendBtn != null) {
+                    val clicked = sendBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    sendNote = if (clicked) " and tapped send" else ""
+                }
+            }
+        }
+        return okJson("Typed \"${text.take(60)}\"$sendNote.")
+    }
+
+    // ─── Double-Tap Gesture (Instagram Posts, Reels, Shorts Like!) ──────
+
+    suspend fun doubleTapAtPercent(xPct: Int, yPct: Int): JSONObject {
+        val root = rootInActiveWindow
+        val pkg = root?.packageName?.toString().orEmpty()
+        if (isBlockedPackage(pkg)) {
+            return failJson("Blocked on banking/UPI/wallet app for your safety.")
+        }
+        val metrics = resources.displayMetrics
+        val x = (metrics.widthPixels * (xPct.coerceIn(5, 95) / 100f))
+        val y = (metrics.heightPixels * (yPct.coerceIn(5, 95) / 100f))
+
+        val ok1 = performTapGesture(x, y, durationMs = 45L)
+        kotlinx.coroutines.delay(95L)
+        val ok2 = performTapGesture(x, y, durationMs = 45L)
+        return if (ok1 && ok2) {
+            okJson("Double-tapped at ($xPct%, $yPct%).")
+        } else {
+            failJson("Double-tap gesture failed.")
+        }
+    }
+
+    // ─── Smooth Scroll / Swipe Gesture ──────────────────────────────────
+
+    suspend fun scrollScreen(direction: String): JSONObject {
+        val root = rootInActiveWindow
+        val pkg = root?.packageName?.toString().orEmpty()
+        if (isBlockedPackage(pkg)) {
+            return failJson("Blocked on banking/UPI/wallet app for your safety.")
+        }
+
+        val m = resources.displayMetrics
+        val w = m.widthPixels.toFloat()
+        val h = m.heightPixels.toFloat()
+
+        // Note: "down" means scroll content down (finger swipes UP)
+        val (sx, sy, ex, ey) = when (direction.lowercase()) {
+            "up" -> listOf(w * 0.5f, h * 0.28f, w * 0.5f, h * 0.78f)
+            "left" -> listOf(w * 0.82f, h * 0.5f, w * 0.18f, h * 0.5f)
+            "right" -> listOf(w * 0.18f, h * 0.5f, w * 0.82f, h * 0.5f)
+            else -> listOf(w * 0.5f, h * 0.78f, w * 0.5f, h * 0.26f)
+        }
+        val path = Path().apply {
+            moveTo(sx, sy)
+            lineTo(ex, ey)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 320L))
+            .build()
+        val done = dispatchGestureAwait(gesture)
+        return if (done) okJson("Scrolled $direction.") else failJson("Scroll gesture failed.")
+    }
+
+    // ─── Global Android Navigation Actions ──────────────────────────────
+
+    fun doGlobalAction(action: String): JSONObject {
+        val code = when (action.lowercase()) {
+            "back" -> GLOBAL_ACTION_BACK
+            "home" -> GLOBAL_ACTION_HOME
+            "recents" -> GLOBAL_ACTION_RECENTS
+            "notifications" -> GLOBAL_ACTION_NOTIFICATIONS
+            "quick_settings" -> GLOBAL_ACTION_QUICK_SETTINGS
+            "screenshot" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) GLOBAL_ACTION_TAKE_SCREENSHOT else return failJson("Screenshot requires Android 9+.")
+            else -> return failJson("Unknown global action '$action'.")
+        }
+        val ok = performGlobalAction(code)
+        return if (ok) okJson("Performed $action.") else failJson("Could not perform $action.")
+    }
+
+    // ─── Helpers ────────────────────────────────────────────────────────
+
+    private suspend fun performTapGesture(x: Float, y: Float, durationMs: Long = 55L): Boolean {
+        val path = Path().apply { moveTo(x, y) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
+            .build()
+        return dispatchGestureAwait(gesture)
+    }
+
+    private suspend fun dispatchGestureAwait(gesture: GestureDescription): Boolean {
+        val deferred = CompletableDeferred<Boolean>()
+        val started = dispatchGesture(
+            gesture,
+            object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    deferred.complete(true)
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    deferred.complete(false)
+                }
+            },
+            null
+        )
+        if (!started) return false
+        return withTimeoutOrNull(1800L) { deferred.await() } ?: false
+    }
+
+    private fun findNodeByText(root: AccessibilityNodeInfo, query: String): AccessibilityNodeInfo? {
+        val q = query.lowercase()
+        var partialMatch: AccessibilityNodeInfo? = null
+        fun walk(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
+            if (node == null || depth > 22 || !node.isVisibleToUser || node.isPassword) return null
+            val t = node.text?.toString()?.trim()?.lowercase().orEmpty()
+            val d = node.contentDescription?.toString()?.trim()?.lowercase().orEmpty()
+            if (t == q || d == q) return node
+            if (partialMatch == null && ((t.isNotEmpty() && t.contains(q)) || (d.isNotEmpty() && d.contains(q)))) {
+                partialMatch = node
+            }
+            for (i in 0 until node.childCount) {
+                walk(node.getChild(i), depth + 1)?.let { return it }
+            }
+            return null
+        }
+        return walk(root, 0) ?: partialMatch
+    }
+
+    private fun findEditableByHint(root: AccessibilityNodeInfo, hintQuery: String): AccessibilityNodeInfo? {
+        val q = hintQuery.lowercase()
+        fun walk(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
+            if (node == null || depth > 22 || !node.isVisibleToUser || node.isPassword) return null
+            if (node.isEditable) {
+                val t = node.text?.toString()?.lowercase().orEmpty()
+                val d = node.contentDescription?.toString()?.lowercase().orEmpty()
+                val h = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString()?.lowercase().orEmpty() else ""
+                if (t.contains(q) || d.contains(q) || h.contains(q)) return node
+            }
+            for (i in 0 until node.childCount) {
+                walk(node.getChild(i), depth + 1)?.let { return it }
+            }
+            return null
+        }
+        return walk(root, 0) ?: findFirstEditable(root)
+    }
+
+    private fun findFirstEditable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        fun walk(node: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
+            if (node == null || depth > 22 || !node.isVisibleToUser || node.isPassword) return null
+            if (node.isEditable) return node
+            for (i in 0 until node.childCount) {
+                walk(node.getChild(i), depth + 1)?.let { return it }
+            }
+            return null
+        }
+        return walk(root, 0)
+    }
+
+    private fun okJson(msg: String) = JSONObject().put("ok", true).put("message", msg)
+    private fun failJson(msg: String) = JSONObject().put("ok", false).put("message", msg)
+
+    companion object {
+        @Volatile
+        var instance: VaaniAccessibilityService? = null
+            private set
+
+        fun isEnabled(context: Context): Boolean {
+            if (instance != null) return true
+            val enabledServices = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+            return enabledServices.contains(context.packageName) &&
+                enabledServices.contains(VaaniAccessibilityService::class.java.simpleName)
+        }
+
+        // Security guardrail: never inspect or automate banking, UPI, or wallet apps.
+        private val blockedPackages = listOf(
+            "com.google.android.apps.nbu.paisa.user", // Google Pay
+            "com.phonepe.app",
+            "net.one97.paytm",
+            "in.org.npci.upiapp", // BHIM
+            "in.amazon.mShop.android.shopping.pay",
+            "com.cred.club",
+            "com.mobikwik",
+            "com.freecharge",
+            "com.sbi.",
+            "com.csam.icici.",
+            "com.snapwork.hdfc",
+            "com.axis.mobile",
+            "com.kotak.",
+            "com.msf.kbank",
+            "com.android.systemui.keyguard"
+        )
+    }
+}

@@ -1,0 +1,500 @@
+package com.vaani.assistant.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.vaani.assistant.VaaniApp
+import com.vaani.assistant.data.ai.AgentOrchestrator
+import com.vaani.assistant.data.model.AiProvider
+import com.vaani.assistant.data.model.AvatarEmotion
+import com.vaani.assistant.data.model.ChatMessage
+import com.vaani.assistant.data.model.GeminiVoice
+import com.vaani.assistant.data.model.MemoryFact
+import com.vaani.assistant.data.model.MessageRole
+import com.vaani.assistant.data.model.NoteItem
+import com.vaani.assistant.data.model.PendingConfirmation
+import com.vaani.assistant.data.model.VoiceEngine
+import com.vaani.assistant.data.model.VoiceLanguage
+import com.vaani.assistant.data.model.VoicePhase
+import com.vaani.assistant.overlay.FloatingBubbleService
+import com.vaani.assistant.voice.VoiceManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+data class SettingsUiState(
+    val provider: AiProvider = AiProvider.GEMINI,
+    val apiKey: String = "",
+    val model: String = AiProvider.GEMINI.defaultModel,
+    val hasApiKey: Boolean = false,
+    val voiceEngine: VoiceEngine = VoiceEngine.GEMINI_TTS,
+    val geminiVoice: GeminiVoice = GeminiVoice.LEDA,
+    val elevenLabsApiKey: String = "",
+    val elevenLabsVoiceId: String = "",
+    val cutePersonality: Boolean = true,
+    val voiceLanguage: VoiceLanguage = VoiceLanguage.HINGLISH,
+    val autoSpeak: Boolean = true,
+    val confirmSensitive: Boolean = true,
+    val bubbleEnabled: Boolean = false,
+    val userName: String = "",
+    val assistantName: String = "Vaani"
+)
+
+class AssistantViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as VaaniApp
+    private val prefs = app.preferences
+    private val chatStore = app.chatStore
+    private val notesStore = app.notesStore
+    private val memoryStore = app.memoryStore
+    private val toolExecutor = app.toolExecutor
+    private val orchestrator = AgentOrchestrator(prefs, memoryStore, toolExecutor)
+    val voiceManager = VoiceManager(application, prefs)
+
+    private val _messages = MutableStateFlow(chatStore.loadMessages())
+    val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
+
+    private val _notes = MutableStateFlow(notesStore.loadNotes())
+    val notes: StateFlow<List<NoteItem>> = _notes.asStateFlow()
+
+    private val _memories = MutableStateFlow(memoryStore.loadFacts())
+    val memories: StateFlow<List<MemoryFact>> = _memories.asStateFlow()
+
+    private val _isThinking = MutableStateFlow(false)
+    val isThinking: StateFlow<Boolean> = _isThinking.asStateFlow()
+
+    private val _voicePhase = MutableStateFlow(VoicePhase.IDLE)
+    val voicePhase: StateFlow<VoicePhase> = _voicePhase.asStateFlow()
+
+    private val _currentEmotion = MutableStateFlow(AvatarEmotion.HAPPY)
+    val currentEmotion: StateFlow<AvatarEmotion> = _currentEmotion.asStateFlow()
+
+    private val _statusHint = MutableStateFlow<String?>(null)
+    val statusHint: StateFlow<String?> = _statusHint.asStateFlow()
+
+    private val _pendingConfirmation = MutableStateFlow<PendingConfirmation?>(null)
+    val pendingConfirmation: StateFlow<PendingConfirmation?> = _pendingConfirmation.asStateFlow()
+
+    private val _settings = MutableStateFlow(readSettings())
+    val settings: StateFlow<SettingsUiState> = _settings.asStateFlow()
+
+    init {
+        voiceManager.onFinalResult = { spoken ->
+            viewModelScope.launch {
+                submitUserMessage(spoken)
+            }
+        }
+        voiceManager.onError = { err ->
+            _statusHint.value = err
+            _currentEmotion.value = AvatarEmotion.CURIOUS
+        }
+
+        viewModelScope.launch {
+            combine(
+                voiceManager.isListening,
+                _isThinking,
+                voiceManager.isSpeaking
+            ) { listening, thinking, speaking ->
+                when {
+                    listening -> VoicePhase.LISTENING
+                    thinking -> VoicePhase.THINKING
+                    speaking -> VoicePhase.SPEAKING
+                    else -> VoicePhase.IDLE
+                }
+            }.collect { phase ->
+                _voicePhase.value = phase
+            }
+        }
+    }
+
+    fun startVoice() {
+        _statusHint.value = null
+        _currentEmotion.value = AvatarEmotion.LISTENING
+        voiceManager.startListening(prefs.voiceLanguage.code)
+    }
+
+    fun stopVoice() {
+        voiceManager.stopListening()
+        voiceManager.stopSpeaking()
+        if (_currentEmotion.value == AvatarEmotion.LISTENING) {
+            _currentEmotion.value = AvatarEmotion.IDLE
+        }
+    }
+
+    fun clearStatusHint() {
+        _statusHint.value = null
+    }
+
+    fun onAvatarTap() {
+        val reactions = listOf(
+            AvatarEmotion.LAUGH to "Hehe! Haan bolo, main yahin hoon!",
+            AvatarEmotion.HAPPY to "Aaj kaisa chal raha hai tumhara din?",
+            AvatarEmotion.SURPRISED to "Oh! Chalo kuch mazedaar karte hain!"
+        )
+        val (mood, line) = reactions.random()
+        _currentEmotion.value = mood
+        if (prefs.autoSpeak && _voicePhase.value == VoicePhase.IDLE) {
+            voiceManager.speak(line, prefs.voiceLanguage.code, mood)
+        }
+        viewModelScope.launch {
+            delay(3200)
+            if (_currentEmotion.value == mood && _voicePhase.value == VoicePhase.IDLE) {
+                _currentEmotion.value = AvatarEmotion.IDLE
+            }
+        }
+    }
+
+    fun onAvatarDoubleTap() {
+        _currentEmotion.value = AvatarEmotion.SHY
+        val lines = listOf(
+            "Arrey... aise mat chhedo, mujhe sharm aa rahi hai, hehe!",
+            "Uff, tum bhi na! Main blush kar rahi hoon!"
+        )
+        if (prefs.autoSpeak && _voicePhase.value == VoicePhase.IDLE) {
+            voiceManager.speak(lines.random(), prefs.voiceLanguage.code, AvatarEmotion.SHY)
+        }
+        viewModelScope.launch {
+            delay(4000)
+            if (_currentEmotion.value == AvatarEmotion.SHY && _voicePhase.value == VoicePhase.IDLE) {
+                _currentEmotion.value = AvatarEmotion.IDLE
+            }
+        }
+    }
+
+    fun testCuteVoice() {
+        testVoiceMood(AvatarEmotion.LAUGH)
+    }
+
+    fun testVoiceMood(mood: AvatarEmotion) {
+        val sampleLine = when (mood) {
+            AvatarEmotion.LAUGH -> "Hehe, haha! Main tumhari ${prefs.assistantName} hoon, aise has bhi sakti hoon!"
+            AvatarEmotion.SHY -> "Arrey... aise mat dekho na, mujhe thodi sharm aa rahi hai, hehe!"
+            AvatarEmotion.LOVE -> "Aww, tum bahut sweet ho. Main hamesha tumhare saath hoon."
+            else -> "Hi! Aaj kaisa lag raha hai? Main ready hoon!"
+        }
+        _currentEmotion.value = mood
+        voiceManager.speak(sampleLine, prefs.voiceLanguage.code, mood)
+    }
+
+    fun runQuickAction(actionId: String) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                when (actionId) {
+                    "torch_on" -> toolExecutor.executeSuspend("set_flashlight", JSONObject().put("enabled", true))
+                    "status" -> toolExecutor.executeSuspend("get_device_status", JSONObject())
+                    "mute" -> toolExecutor.executeSuspend("set_volume", JSONObject().put("stream", "music").put("action", "mute"))
+                    "alarm_730" -> toolExecutor.executeSuspend("set_alarm", JSONObject().put("hour", 7).put("minute", 30).put("label", "Morning Alarm"))
+                    "timer_5m" -> toolExecutor.executeSuspend("set_timer", JSONObject().put("seconds", 300).put("label", "5 Min Timer"))
+                    "screenshot" -> toolExecutor.executeSuspend("global_action", JSONObject().put("action", "screenshot"))
+                    else -> null
+                }
+            } ?: return@launch
+
+            val mood = if (res.ok) AvatarEmotion.HAPPY else AvatarEmotion.CURIOUS
+            _currentEmotion.value = mood
+            appendMessage(
+                ChatMessage(
+                    role = MessageRole.ASSISTANT,
+                    text = res.message,
+                    actions = listOf(res.toActionRecord()),
+                    emotion = mood,
+                    isOffline = true,
+                    isError = !res.ok
+                )
+            )
+            if (prefs.autoSpeak) {
+                voiceManager.speak(res.message, prefs.voiceLanguage.code, mood)
+            }
+        }
+    }
+
+    fun runRoutine(routineId: String) {
+        viewModelScope.launch {
+            val results = mutableListOf<com.vaani.assistant.tools.ToolExecutionResult>()
+            var summary = ""
+            var mood = AvatarEmotion.HAPPY
+
+            withContext(Dispatchers.IO) {
+                when (routineId) {
+                    "good_morning" -> {
+                        val st = toolExecutor.executeSuspend("get_device_status", JSONObject())
+                        val notes = toolExecutor.executeSuspend("list_notes", JSONObject())
+                        results.add(st)
+                        results.add(notes)
+                        summary = "Good morning! ${st.message}. ${notes.message}"
+                        mood = AvatarEmotion.HAPPY
+                    }
+                    "focus" -> {
+                        results.add(toolExecutor.executeSuspend("set_volume", JSONObject().put("stream", "ring").put("action", "mute")))
+                        results.add(toolExecutor.executeSuspend("media_control", JSONObject().put("action", "pause")))
+                        results.add(toolExecutor.executeSuspend("set_timer", JSONObject().put("seconds", 1500).put("label", "Focus Session")))
+                        summary = "Focus mode ON! Ring mute, music pause aur 25-minute timer start kar diya."
+                        mood = AvatarEmotion.HAPPY
+                    }
+                    "night" -> {
+                        results.add(toolExecutor.executeSuspend("set_flashlight", JSONObject().put("enabled", false)))
+                        results.add(toolExecutor.executeSuspend("set_volume", JSONObject().put("stream", "ring").put("action", "mute")))
+                        summary = "Good night! Torch band aur ring mute kar di hai. Achhi neend lena!"
+                        mood = AvatarEmotion.SLEEPY
+                    }
+                    "social" -> {
+                        val notifs = toolExecutor.executeSuspend("read_notifications", JSONObject())
+                        results.add(notifs)
+                        summary = notifs.message
+                        mood = AvatarEmotion.CURIOUS
+                    }
+                }
+            }
+
+            if (summary.isBlank()) return@launch
+            _currentEmotion.value = mood
+            appendMessage(
+                ChatMessage(
+                    role = MessageRole.ASSISTANT,
+                    text = summary,
+                    actions = results.map { it.toActionRecord() },
+                    emotion = mood,
+                    isOffline = true
+                )
+            )
+            if (prefs.autoSpeak) {
+                voiceManager.speak(summary, prefs.voiceLanguage.code, mood)
+            }
+        }
+    }
+
+    fun submitUserMessage(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+
+        // Support quick voice confirmation when a sensitive action is waiting
+        val pending = _pendingConfirmation.value
+        if (pending != null) {
+            val low = clean.lowercase()
+            when {
+                low in setOf("yes", "haan", "ha", "han", "ok", "confirm", "bhejo", "kar do", "call karo", "हां", "भेजो") -> {
+                    confirmPendingAction()
+                    return
+                }
+                low in setOf("no", "nahi", "nahin", "cancel", "ruko", "mat bhejo", "नहीं", "कैंसल") -> {
+                    cancelPendingAction()
+                    return
+                }
+            }
+        }
+
+        _statusHint.value = null
+        val userMsg = ChatMessage(role = MessageRole.USER, text = clean)
+        val historyBefore = _messages.value
+        appendMessage(userMsg)
+
+        _isThinking.value = true
+        _currentEmotion.value = AvatarEmotion.THINKING
+        viewModelScope.launch {
+            val response = orchestrator.processMessage(clean, historyBefore)
+            _isThinking.value = false
+            _currentEmotion.value = response.emotion
+
+            val assistantMsg = ChatMessage(
+                role = MessageRole.ASSISTANT,
+                text = response.reply,
+                actions = response.actions,
+                emotion = response.emotion,
+                isOffline = response.isOffline,
+                isError = response.isError
+            )
+            appendMessage(assistantMsg)
+            _pendingConfirmation.value = response.pendingConfirmation
+            refreshLocalData()
+
+            if (prefs.autoSpeak && response.reply.isNotBlank()) {
+                voiceManager.speak(response.reply, prefs.voiceLanguage.code, response.emotion)
+            }
+        }
+    }
+
+    fun confirmPendingAction() {
+        val pending = _pendingConfirmation.value ?: return
+        _pendingConfirmation.value = null
+        viewModelScope.launch {
+            val args = runCatching { JSONObject(pending.argumentsJson) }.getOrDefault(JSONObject())
+            val res = withContext(Dispatchers.IO) { toolExecutor.executeSuspend(pending.toolName, args) }
+            val mood = if (res.ok) AvatarEmotion.HAPPY else AvatarEmotion.SAD
+            _currentEmotion.value = mood
+            val msg = ChatMessage(
+                role = MessageRole.ASSISTANT,
+                text = res.message,
+                actions = listOf(res.toActionRecord()),
+                emotion = mood,
+                isError = !res.ok
+            )
+            appendMessage(msg)
+            if (prefs.autoSpeak) {
+                voiceManager.speak(res.message, prefs.voiceLanguage.code, mood)
+            }
+        }
+    }
+
+    fun cancelPendingAction() {
+        _pendingConfirmation.value ?: return
+        _pendingConfirmation.value = null
+        _currentEmotion.value = AvatarEmotion.IDLE
+        val msg = ChatMessage(
+            role = MessageRole.ASSISTANT,
+            text = "Action cancel kar diya.",
+            emotion = AvatarEmotion.IDLE
+        )
+        appendMessage(msg)
+    }
+
+    fun clearChat() {
+        chatStore.clear()
+        _messages.value = emptyList()
+        _pendingConfirmation.value = null
+        _currentEmotion.value = AvatarEmotion.HAPPY
+        voiceManager.stopSpeaking()
+    }
+
+    fun refreshLocalData() {
+        _notes.value = notesStore.loadNotes()
+        _memories.value = memoryStore.loadFacts()
+    }
+
+    fun addManualNote(text: String) {
+        if (text.isBlank()) return
+        notesStore.addNote(text)
+        _notes.value = notesStore.loadNotes()
+    }
+
+    fun toggleNoteDone(id: String) {
+        _notes.value = notesStore.toggleDone(id)
+    }
+
+    fun deleteNote(id: String) {
+        notesStore.deleteById(id)
+        _notes.value = notesStore.loadNotes()
+    }
+
+    fun deleteMemory(id: String) {
+        _memories.value = memoryStore.deleteFact(id)
+    }
+
+    // ─── Settings Updates ───────────────────────────────────────────────
+
+    fun selectProvider(provider: AiProvider) {
+        prefs.provider = provider
+        _settings.value = readSettings()
+    }
+
+    fun updateApiKey(key: String) {
+        prefs.setApiKey(prefs.provider, key)
+        _settings.value = readSettings()
+    }
+
+    fun updateModel(model: String) {
+        prefs.setModel(prefs.provider, model)
+        _settings.value = readSettings()
+    }
+
+    fun selectVoiceEngine(engine: VoiceEngine) {
+        prefs.voiceEngine = engine
+        _settings.value = readSettings()
+    }
+
+    fun selectGeminiVoice(voice: GeminiVoice) {
+        prefs.geminiVoice = voice
+        _settings.value = readSettings()
+    }
+
+    fun updateElevenLabsKey(key: String) {
+        prefs.elevenLabsApiKey = key
+        _settings.value = readSettings()
+    }
+
+    fun updateElevenLabsVoiceId(id: String) {
+        prefs.elevenLabsVoiceId = id
+        _settings.value = readSettings()
+    }
+
+    fun updateCutePersonality(enabled: Boolean) {
+        prefs.cutePersonality = enabled
+        _settings.value = readSettings()
+    }
+
+    fun updateLanguage(language: VoiceLanguage) {
+        prefs.voiceLanguage = language
+        _settings.value = readSettings()
+    }
+
+    fun updateAutoSpeak(enabled: Boolean) {
+        prefs.autoSpeak = enabled
+        if (!enabled) voiceManager.stopSpeaking()
+        _settings.value = readSettings()
+    }
+
+    fun updateConfirmSensitive(enabled: Boolean) {
+        prefs.confirmSensitiveActions = enabled
+        _settings.value = readSettings()
+    }
+
+    fun updateUserName(name: String) {
+        prefs.userName = name
+        _settings.value = readSettings()
+    }
+
+    fun updateAssistantName(name: String) {
+        prefs.assistantName = name
+        _settings.value = readSettings()
+    }
+
+    fun setBubbleEnabled(enabled: Boolean) {
+        prefs.bubbleEnabled = enabled
+        if (enabled) {
+            FloatingBubbleService.start(app)
+        } else {
+            FloatingBubbleService.stop(app)
+        }
+        _settings.value = readSettings()
+    }
+
+    private fun readSettings(): SettingsUiState {
+        val provider = prefs.provider
+        return SettingsUiState(
+            provider = provider,
+            apiKey = prefs.getApiKey(provider),
+            model = prefs.getModel(provider),
+            hasApiKey = prefs.hasActiveApiKey,
+            voiceEngine = prefs.voiceEngine,
+            geminiVoice = prefs.geminiVoice,
+            elevenLabsApiKey = prefs.elevenLabsApiKey,
+            elevenLabsVoiceId = prefs.elevenLabsVoiceId,
+            cutePersonality = prefs.cutePersonality,
+            voiceLanguage = prefs.voiceLanguage,
+            autoSpeak = prefs.autoSpeak,
+            confirmSensitive = prefs.confirmSensitiveActions,
+            bubbleEnabled = prefs.bubbleEnabled,
+            userName = prefs.userName,
+            assistantName = prefs.assistantName
+        )
+    }
+
+    private fun appendMessage(msg: ChatMessage) {
+        _messages.update { current ->
+            val updated = (current + msg).takeLast(80)
+            chatStore.saveMessages(updated)
+            updated
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        voiceManager.release()
+    }
+}
