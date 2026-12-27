@@ -8,13 +8,18 @@ import androidx.lifecycle.viewModelScope
 import com.vaani.assistant.VaaniApp
 import com.vaani.assistant.data.ai.AgentOrchestrator
 import com.vaani.assistant.data.model.AiProvider
+import com.vaani.assistant.data.model.AppThemeId
 import com.vaani.assistant.data.model.AvatarEmotion
+import com.vaani.assistant.data.model.AvatarFrame
 import com.vaani.assistant.data.model.AvatarMode
+import com.vaani.assistant.data.model.AvatarPose
+import com.vaani.assistant.data.model.CameraFraming
 import com.vaani.assistant.data.model.ChatMessage
 import com.vaani.assistant.data.model.GeminiVoice
 import com.vaani.assistant.data.model.MemoryFact
 import com.vaani.assistant.data.model.MessageRole
 import com.vaani.assistant.data.model.NoteItem
+import com.vaani.assistant.data.model.ParticleStyle
 import com.vaani.assistant.data.model.PendingConfirmation
 import com.vaani.assistant.data.model.VoiceEngine
 import com.vaani.assistant.data.model.VoiceLanguage
@@ -51,7 +56,12 @@ data class SettingsUiState(
     val avatarMode: AvatarMode = AvatarMode.ANIME_2D,
     val vrmModelName: String = "",
     val hasCustomVrm: Boolean = false,
-    val vrmVersion: Int = 0
+    val vrmVersion: Int = 0,
+    val appTheme: AppThemeId = AppThemeId.MATTE_EDITORIAL,
+    val avatarPose: AvatarPose = AvatarPose.NATURAL,
+    val cameraFraming: CameraFraming = CameraFraming.BUST,
+    val avatarFrame: AvatarFrame = AvatarFrame.CIRCLE,
+    val particleStyle: ParticleStyle = ParticleStyle.AUTO
 )
 
 class AssistantViewModel(application: Application) : AndroidViewModel(application) {
@@ -525,6 +535,32 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _settings.value = readSettings()
     }
 
+    fun selectAppTheme(theme: AppThemeId) {
+        prefs.appTheme = theme
+        com.vaani.assistant.ui.theme.VaaniColors.applyTheme(theme)
+        _settings.value = readSettings()
+    }
+
+    fun selectAvatarPose(pose: AvatarPose) {
+        prefs.avatarPose = pose
+        _settings.value = readSettings()
+    }
+
+    fun selectCameraFraming(framing: CameraFraming) {
+        prefs.cameraFraming = framing
+        _settings.value = readSettings()
+    }
+
+    fun selectAvatarFrame(frame: AvatarFrame) {
+        prefs.avatarFrame = frame
+        _settings.value = readSettings()
+    }
+
+    fun selectParticleStyle(style: ParticleStyle) {
+        prefs.particleStyle = style
+        _settings.value = readSettings()
+    }
+
     private fun readSettings(): SettingsUiState {
         val provider = prefs.provider
         return SettingsUiState(
@@ -546,7 +582,12 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             avatarMode = prefs.avatarMode,
             vrmModelName = prefs.vrmModelName,
             hasCustomVrm = prefs.hasCustomVrm,
-            vrmVersion = _vrmVersion.value
+            vrmVersion = _vrmVersion.value,
+            appTheme = prefs.appTheme,
+            avatarPose = prefs.avatarPose,
+            cameraFraming = prefs.cameraFraming,
+            avatarFrame = prefs.avatarFrame,
+            particleStyle = prefs.particleStyle
         )
     }
 

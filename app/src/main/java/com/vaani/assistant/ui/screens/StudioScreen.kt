@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -54,10 +55,15 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.vaani.assistant.accessibility.VaaniAccessibilityService
 import com.vaani.assistant.data.model.AiProvider
+import com.vaani.assistant.data.model.AppThemeId
 import com.vaani.assistant.data.model.AvatarEmotion
+import com.vaani.assistant.data.model.AvatarFrame
 import com.vaani.assistant.data.model.AvatarMode
+import com.vaani.assistant.data.model.AvatarPose
+import com.vaani.assistant.data.model.CameraFraming
 import com.vaani.assistant.data.model.ElevenVoicePreset
 import com.vaani.assistant.data.model.GeminiVoice
+import com.vaani.assistant.data.model.ParticleStyle
 import com.vaani.assistant.data.model.VoiceEngine
 import com.vaani.assistant.data.model.VoiceLanguage
 import com.vaani.assistant.data.model.VoicePhase
@@ -96,7 +102,12 @@ fun StudioScreen(
     customVrmFile: File? = null,
     onSelectAvatarMode: (AvatarMode) -> Unit = {},
     onPickVrmFile: () -> Unit = {},
-    onClearVrmFile: () -> Unit = {}
+    onClearVrmFile: () -> Unit = {},
+    onSelectTheme: (AppThemeId) -> Unit = {},
+    onSelectPose: (AvatarPose) -> Unit = {},
+    onSelectFraming: (CameraFraming) -> Unit = {},
+    onSelectFrame: (AvatarFrame) -> Unit = {},
+    onSelectParticles: (ParticleStyle) -> Unit = {}
 ) {
     val context = LocalContext.current
     var showKey by remember { mutableStateOf(false) }
@@ -143,7 +154,10 @@ fun StudioScreen(
                         emotion = previewEmotion,
                         voicePhase = previewVoicePhase,
                         mouthAmplitude = previewMouthAmp,
-                        size = 188.dp,
+                        pose = state.avatarPose,
+                        framing = state.cameraFraming,
+                        accentHex = state.appTheme.accentHex,
+                        size = 196.dp,
                         onDoubleTap = { onTestMood(AvatarEmotion.SHY) }
                     )
                 } else {
@@ -152,7 +166,10 @@ fun StudioScreen(
                         voicePhase = previewVoicePhase,
                         mouthAmplitude = previewMouthAmp,
                         listeningRms = 0f,
-                        size = 148.dp,
+                        frameStyle = state.avatarFrame,
+                        particleStyle = state.particleStyle,
+                        pose = state.avatarPose,
+                        size = 152.dp,
                         onTap = { onTestMood(AvatarEmotion.LAUGH) },
                         onDoubleTap = { onTestMood(AvatarEmotion.SHY) }
                     )
@@ -278,6 +295,141 @@ fun StudioScreen(
                 style = MaterialTheme.typography.labelSmall,
                 color = if (state.hasCustomVrm) VaaniColors.Sage else VaaniColors.Muted
             )
+
+            // ─── Character Pose, Framing, Frame & Particles ─────────────
+            Spacer(Modifier.height(14.dp))
+            Text("Character Pose & Motion", style = MaterialTheme.typography.labelSmall, color = VaaniColors.Muted)
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AvatarPose.entries.forEach { pose ->
+                    val selected = pose == state.avatarPose
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) VaaniColors.DustyRedSoft else VaaniColors.SurfaceElevated)
+                            .border(1.dp, if (selected) VaaniColors.DustyRed else VaaniColors.Border, RoundedCornerShape(10.dp))
+                            .clickable { onSelectPose(pose) }
+                            .padding(horizontal = 12.dp, vertical = 7.dp)
+                    ) {
+                        Text(pose.label, style = MaterialTheme.typography.labelMedium, color = if (selected) VaaniColors.Bone else VaaniColors.Taupe)
+                    }
+                }
+            }
+
+            if (state.avatarMode == AvatarMode.VRM_3D && state.hasCustomVrm) {
+                Spacer(Modifier.height(12.dp))
+                Text("3D Camera Framing", style = MaterialTheme.typography.labelSmall, color = VaaniColors.Muted)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CameraFraming.entries.forEach { fr ->
+                        val selected = fr == state.cameraFraming
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) VaaniColors.Bone else VaaniColors.SurfaceElevated)
+                                .border(1.dp, if (selected) VaaniColors.Bone else VaaniColors.Border, RoundedCornerShape(10.dp))
+                                .clickable { onSelectFraming(fr) }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(fr.label, style = MaterialTheme.typography.labelMedium, color = if (selected) VaaniColors.Background else VaaniColors.Taupe)
+                        }
+                    }
+                }
+            } else {
+                Spacer(Modifier.height(12.dp))
+                Text("Portrait Frame Style", style = MaterialTheme.typography.labelSmall, color = VaaniColors.Muted)
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AvatarFrame.entries.forEach { fr ->
+                        val selected = fr == state.avatarFrame
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) VaaniColors.Bone else VaaniColors.SurfaceElevated)
+                                .border(1.dp, if (selected) VaaniColors.Bone else VaaniColors.Border, RoundedCornerShape(10.dp))
+                                .clickable { onSelectFrame(fr) }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(fr.label, style = MaterialTheme.typography.labelSmall, color = if (selected) VaaniColors.Background else VaaniColors.Taupe)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Floating Mood Effects", style = MaterialTheme.typography.labelSmall, color = VaaniColors.Muted)
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ParticleStyle.entries.forEach { ps ->
+                        val selected = ps == state.particleStyle
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) VaaniColors.Bone else VaaniColors.SurfaceElevated)
+                                .border(1.dp, if (selected) VaaniColors.Bone else VaaniColors.Border, RoundedCornerShape(10.dp))
+                                .clickable { onSelectParticles(ps) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                        ) {
+                            Text(ps.label, style = MaterialTheme.typography.labelMedium, color = if (selected) VaaniColors.Background else VaaniColors.Taupe)
+                        }
+                    }
+                }
+            }
+        }
+
+        // ─── Cool App Color Themes ──────────────────────────────────────
+        item {
+            SectionLabel("COLOR THEME")
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppThemeId.entries.forEach { theme ->
+                    val selected = theme == state.appTheme
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(theme.surfaceHex))
+                            .border(
+                                width = if (selected) 1.6.dp else 1.dp,
+                                color = if (selected) Color(theme.accentHex) else Color(theme.borderHex),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .clickable { onSelectTheme(theme) }
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(Color(theme.accentHex))
+                                .border(1.dp, Color(theme.primaryHex).copy(alpha = 0.6f), androidx.compose.foundation.shape.CircleShape)
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            theme.displayName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(theme.primaryHex)
+                        )
+                    }
+                }
+            }
         }
 
         // ─── AI Provider ────────────────────────────────────────────────

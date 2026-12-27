@@ -82,6 +82,9 @@
     let currentRoot = null;
     let currentEmotion = 'happy';
     let currentPhase = 'idle';
+    let currentPose = 'idle';
+    let currentFraming = 'bust';
+    let themeAccentHex = 0xd65c56;
     let mouthAmp = 0;
     let targetMouth = 0;
     let blinkTimer = 2.6;
@@ -120,11 +123,23 @@
 
       if (isVrm && currentVrm?.humanoid) {
         const head = currentVrm.humanoid.getNormalizedBoneNode('head');
+        const hips = currentVrm.humanoid.getNormalizedBoneNode('hips');
         if (head) {
           const headPos = new THREE.Vector3();
           head.getWorldPosition(headPos);
-          controls.target.set(headPos.x, headPos.y - 0.04, headPos.z);
-          camera.position.set(headPos.x, headPos.y + 0.02, headPos.z + 0.92);
+          if (currentFraming === 'closeup') {
+            controls.target.set(headPos.x, headPos.y + 0.02, headPos.z);
+            camera.position.set(headPos.x, headPos.y + 0.03, headPos.z + 0.56);
+          } else if (currentFraming === 'full' && hips) {
+            const hipPos = new THREE.Vector3();
+            hips.getWorldPosition(hipPos);
+            const midY = (headPos.y + box.min.y) * 0.52;
+            controls.target.set(hipPos.x, midY, hipPos.z);
+            camera.position.set(hipPos.x, midY + 0.08, hipPos.z + 2.35);
+          } else {
+            controls.target.set(headPos.x, headPos.y - 0.04, headPos.z);
+            camera.position.set(headPos.x, headPos.y + 0.02, headPos.z + 0.96);
+          }
           controls.update();
           return;
         }
@@ -132,9 +147,11 @@
 
       // Generic GLB fallback framing
       const maxDim = Math.max(size.x, size.y, size.z, 0.2);
-      const targetY = box.min.y + size.y * 0.72;
+      const distMult = currentFraming === 'closeup' ? 0.72 : currentFraming === 'full' ? 1.85 : 1.15;
+      const yFrac = currentFraming === 'closeup' ? 0.80 : currentFraming === 'full' ? 0.50 : 0.72;
+      const targetY = box.min.y + size.y * yFrac;
       controls.target.set(center.x, targetY, center.z);
-      camera.position.set(center.x, targetY + maxDim * 0.05, center.z + maxDim * 1.15);
+      camera.position.set(center.x, targetY + maxDim * 0.04, center.z + maxDim * distMult);
       controls.update();
     }
 
@@ -204,6 +221,75 @@
       targetMouth = Math.max(0, Math.min(1, Number(amp) || 0));
     };
 
+    window.vaaniSetPose = function(pose) {
+      currentPose = (pose || 'idle').toLowerCase();
+    };
+
+    window.vaaniSetFraming = function(framing) {
+      currentFraming = (framing || 'bust').toLowerCase();
+      if (currentRoot) frameObject(currentRoot, Boolean(currentVrm));
+    };
+
+    window.vaaniSetAccent = function(hexStr) {
+      try { themeAccentHex = parseInt(String(hexStr).replace('#', ''), 16); } catch (_) {}
+    };
+
+    function applyPose(vrm, t) {
+      const h = vrm?.humanoid;
+      if (!h) return;
+      const lArm = h.getNormalizedBoneNode('leftUpperArm');
+      const rArm = h.getNormalizedBoneNode('rightUpperArm');
+      const lFore = h.getNormalizedBoneNode('leftLowerArm');
+      const rFore = h.getNormalizedBoneNode('rightLowerArm');
+      const spine = h.getNormalizedBoneNode('spine');
+      const head = h.getNormalizedBoneNode('head');
+
+      // Base relaxed natural pose
+      let lAz = 1.12, rAz = -1.12, lAx = 0.0, rAx = 0.0;
+      let lFz = 0.08, rFz = -0.08, lFx = 0.0, rFx = 0.0;
+      let headZ = Math.sin(t * 0.85) * 0.032;
+      let headY = Math.sin(t * 0.55) * 0.055;
+      let headX = 0.0;
+      let spineX = Math.sin(t * 1.45) * 0.022;
+
+      if (currentPose === 'wave') {
+        rAz = -0.35; rAx = -0.35;
+        rFz = -1.25 + Math.sin(t * 5.2) * 0.25;
+        headZ = 0.06 + Math.sin(t * 1.8) * 0.03;
+      } else if (currentPose === 'shy') {
+        lAz = 1.05; rAz = -1.05; lAx = -0.35; rAx = -0.35;
+        lFz = 0.55; rFz = -0.55;
+        headZ = -0.11; headX = 0.10;
+        spineX += 0.04;
+      } else if (currentPose === 'cute') {
+        lAz = 1.02; rAz = -1.02;
+        headZ = 0.12 + Math.sin(t * 1.1) * 0.025;
+        headY = -0.06 + Math.sin(t * 0.7) * 0.04;
+      } else if (currentPose === 'cheer') {
+        lAz = 0.55; rAz = -0.55;
+        lAx = -0.25; rAx = -0.25;
+        lFz = 0.85 + Math.sin(t * 4.0) * 0.12;
+        rFz = -0.85 - Math.sin(t * 4.0) * 0.12;
+        headX = -0.05;
+      }
+
+      if (currentPhase === 'listening') spineX += 0.045;
+      if (currentPhase === 'thinking') headX -= 0.07;
+      if (currentEmotion === 'shy') { headZ = -0.11; headX = 0.09; }
+      if (currentEmotion === 'laugh') headX += Math.sin(t * 11) * 0.06;
+
+      if (lArm) { lArm.rotation.z = lAz; lArm.rotation.x = lAx; }
+      if (rArm) { rArm.rotation.z = rAz; rArm.rotation.x = rAx; }
+      if (lFore) { lFore.rotation.z = lFz; lFore.rotation.x = lFx; }
+      if (rFore) { rFore.rotation.z = rFz; rFore.rotation.x = rFx; }
+      if (spine) spine.rotation.x = spineX;
+      if (head) {
+        head.rotation.z = headZ;
+        head.rotation.y = headY;
+        head.rotation.x = headX;
+      }
+    }
+
     function setExprSafe(em, name, value) {
       try { em.setValue(name, value); } catch (_) {}
     }
@@ -218,26 +304,15 @@
       mouthAmp += (targetMouth - mouthAmp) * Math.min(1, dt * 16);
 
       if (currentVrm) {
-        // 1. Natural breathing + gentle head sway
-        const spine = currentVrm.humanoid?.getNormalizedBoneNode('spine');
-        if (spine) {
-          spine.rotation.x = Math.sin(t * 1.45) * 0.022 + (currentPhase === 'listening' ? 0.045 : 0);
-        }
-        const head = currentVrm.humanoid?.getNormalizedBoneNode('head');
-        if (head) {
-          const shyTilt = currentEmotion === 'shy' ? -0.10 : currentEmotion === 'curious' ? 0.09 : 0;
-          const laughNod = currentEmotion === 'laugh' ? Math.sin(t * 11) * 0.06 : 0;
-          head.rotation.z = shyTilt + Math.sin(t * 0.85) * 0.032;
-          head.rotation.y = Math.sin(t * 0.55) * 0.055;
-          head.rotation.x = laughNod + (currentEmotion === 'shy' ? 0.08 : currentPhase === 'thinking' ? -0.07 : 0);
-        }
+        // 1. Apply custom pose + organic breathing + head sway
+        applyPose(currentVrm, t);
 
-        // 2. Mood-colored subtle rim light
-        if (currentPhase === 'listening') rimLight.color.setHex(0xd65c56);
+        // 2. Theme & mood-colored rim light
+        if (currentPhase === 'listening') rimLight.color.setHex(themeAccentHex);
         else if (currentEmotion === 'shy' || currentEmotion === 'love') rimLight.color.setHex(0xe88a96);
         else if (currentEmotion === 'laugh' || currentEmotion === 'happy') rimLight.color.setHex(0xf2d1a0);
         else if (currentPhase === 'thinking') rimLight.color.setHex(0xc99d66);
-        else rimLight.color.setHex(0x88b393);
+        else rimLight.color.setHex(themeAccentHex);
 
         // 3. Autonomous blinking
         blinkTimer -= dt;

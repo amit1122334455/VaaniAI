@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
 import com.vaani.assistant.data.model.AvatarEmotion
+import com.vaani.assistant.data.model.AvatarPose
+import com.vaani.assistant.data.model.CameraFraming
 import com.vaani.assistant.data.model.VoicePhase
 import com.vaani.assistant.ui.theme.VaaniColors
 import java.io.File
@@ -46,6 +48,9 @@ fun VrmAvatarView(
     emotion: AvatarEmotion,
     voicePhase: VoicePhase,
     mouthAmplitude: Float,
+    pose: AvatarPose = AvatarPose.NATURAL,
+    framing: CameraFraming = CameraFraming.BUST,
+    accentHex: Long = 0xFFD65C56,
     size: Dp = 240.dp,
     onDoubleTap: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -90,6 +95,25 @@ fun VrmAvatarView(
         if (isReady) {
             val clamped = mouthAmplitude.coerceIn(0f, 1f)
             webViewRef?.evaluateJavascript("window.vaaniSetMouth($clamped);", null)
+        }
+    }
+
+    LaunchedEffect(isReady, pose) {
+        if (isReady) {
+            webViewRef?.evaluateJavascript("window.vaaniSetPose('${pose.tag}');", null)
+        }
+    }
+
+    LaunchedEffect(isReady, framing) {
+        if (isReady) {
+            webViewRef?.evaluateJavascript("window.vaaniSetFraming('${framing.tag}');", null)
+        }
+    }
+
+    LaunchedEffect(isReady, accentHex) {
+        if (isReady) {
+            val hex = String.format("%06X", (accentHex and 0xFFFFFF))
+            webViewRef?.evaluateJavascript("window.vaaniSetAccent('#$hex');", null)
         }
     }
 

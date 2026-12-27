@@ -171,6 +171,9 @@ private fun OverlayAssistantSheet(
                 voicePhase = voicePhase,
                 mouthAmplitude = speechAmp,
                 listeningRms = rmsLevel,
+                frameStyle = settings.avatarFrame,
+                particleStyle = settings.particleStyle,
+                pose = settings.avatarPose,
                 size = 132.dp,
                 onTap = { vm.onAvatarTap() },
                 onDoubleTap = { vm.onAvatarDoubleTap() }

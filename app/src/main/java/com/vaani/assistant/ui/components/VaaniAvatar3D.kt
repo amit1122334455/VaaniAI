@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +44,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vaani.assistant.R
 import com.vaani.assistant.data.model.AvatarEmotion
+import com.vaani.assistant.data.model.AvatarFrame
+import com.vaani.assistant.data.model.AvatarPose
+import com.vaani.assistant.data.model.ParticleStyle
 import com.vaani.assistant.data.model.VoicePhase
 import com.vaani.assistant.ui.theme.VaaniColors
 import kotlinx.coroutines.delay
@@ -61,6 +65,9 @@ fun VaaniAvatar3D(
     voicePhase: VoicePhase,
     mouthAmplitude: Float,
     listeningRms: Float,
+    frameStyle: AvatarFrame = AvatarFrame.CIRCLE,
+    particleStyle: ParticleStyle = ParticleStyle.AUTO,
+    pose: AvatarPose = AvatarPose.NATURAL,
     size: Dp = 200.dp,
     onTap: () -> Unit = {},
     onDoubleTap: () -> Unit = {},
@@ -155,8 +162,12 @@ fun VaaniAvatar3D(
         effectiveEmotion == AvatarEmotion.SHY -> -3.2f
         effectiveEmotion == AvatarEmotion.CURIOUS -> 3.6f
         effectiveEmotion == AvatarEmotion.LOVE -> 2.4f
-        effectiveEmotion == AvatarEmotion.LAUGH -> (laughBounce - 0.5f) * 3.4f
+        effectiveEmotion == AvatarEmotion.LAUGH -> (laughBounce - 0.5f) * 3.6f
         effectiveEmotion == AvatarEmotion.SLEEPY -> -2.2f
+        pose == AvatarPose.SHY -> -4.0f
+        pose == AvatarPose.CUTE -> 4.6f
+        pose == AvatarPose.WAVE -> sin(phase * 2.5f) * 3.2f
+        pose == AvatarPose.CHEER -> (laughBounce - 0.5f) * 2.8f
         voicePhase == VoicePhase.LISTENING -> 2.0f
         else -> sin(phase) * 1.4f
     }
@@ -169,10 +180,10 @@ fun VaaniAvatar3D(
     val auraColor = when {
         voicePhase == VoicePhase.LISTENING -> VaaniColors.DustyRed
         voicePhase == VoicePhase.THINKING -> VaaniColors.Ochre
-        effectiveEmotion == AvatarEmotion.SHY || effectiveEmotion == AvatarEmotion.LOVE -> Color(0xFFE07D82)
-        effectiveEmotion == AvatarEmotion.LAUGH || effectiveEmotion == AvatarEmotion.HAPPY -> Color(0xFFE6C8A2)
+        effectiveEmotion == AvatarEmotion.SHY || effectiveEmotion == AvatarEmotion.LOVE -> VaaniColors.DustyRed
+        effectiveEmotion == AvatarEmotion.LAUGH || effectiveEmotion == AvatarEmotion.HAPPY -> VaaniColors.Bone
         voicePhase == VoicePhase.SPEAKING -> VaaniColors.Sage
-        else -> VaaniColors.Taupe
+        else -> VaaniColors.DustyRed.copy(alpha = 0.7f)
     }
 
     val baseRes = emotionToDrawable(effectiveEmotion)
@@ -227,8 +238,13 @@ fun VaaniAvatar3D(
 
         // Animated Live2D-style Anime Portrait Frame
         val portraitSize = size * 0.86f
-        val laughLift = if (effectiveEmotion == AvatarEmotion.LAUGH) -laughBounce * 5f else 0f
+        val laughLift = if (effectiveEmotion == AvatarEmotion.LAUGH || pose == AvatarPose.CHEER) -laughBounce * 5f else 0f
         val breathLift = (breath - 0.5f) * 5f
+        val frameShape = when (frameStyle) {
+            AvatarFrame.CIRCLE -> CircleShape
+            AvatarFrame.ARCH -> RoundedCornerShape(topStartPercent = 50, topEndPercent = 50, bottomStartPercent = 14, bottomEndPercent = 14)
+            AvatarFrame.ROUNDED -> RoundedCornerShape(22.dp)
+        }
 
         Box(
             modifier = Modifier
@@ -240,11 +256,11 @@ fun VaaniAvatar3D(
                     rotationZ = headTilt
                     translationY = (breathLift + laughLift) * density
                 }
-                .clip(CircleShape)
+                .clip(frameShape)
                 .border(
                     width = 1.6.dp,
                     color = auraColor.copy(alpha = 0.52f),
-                    shape = CircleShape
+                    shape = frameShape
                 )
         ) {
             // Layer 1: Primary Expression (smooth crossfade)
@@ -300,12 +316,12 @@ fun VaaniAvatar3D(
             }
         }
 
-        // Layer 5: Floating Mood Particles (hearts, sparkles, thinking dots)
+        // Layer 5: Floating Mood Particles (hearts, sparkles, sakura petals, thinking dots)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = this.size.width / 2f
             val cy = this.size.height / 2f
             val r = this.size.minDimension * 0.44f
-            drawAnimeMoodParticles(cx, cy, r, effectiveEmotion, phase)
+            drawAnimeMoodParticles(cx, cy, r, effectiveEmotion, particleStyle, phase)
         }
     }
 }
@@ -328,31 +344,51 @@ private fun DrawScope.drawAnimeMoodParticles(
     cy: Float,
     r: Float,
     emotion: AvatarEmotion,
+    style: ParticleStyle,
     phase: Float
 ) {
-    when (emotion) {
-        AvatarEmotion.SHY, AvatarEmotion.LOVE -> {
-            val d1 = sin(phase) * 7f
-            val d2 = sin(phase + 2.2f) * 7f
+    if (style == ParticleStyle.OFF) return
+    val d1 = sin(phase) * 7f
+    val d2 = sin(phase + 2.2f) * 7f
+    val s = 0.85f + sin(phase * 2f) * 0.18f
+
+    when (style) {
+        ParticleStyle.HEARTS -> {
             drawMiniHeart(Offset(cx + r * 0.86f, cy - r * 0.58f + d1), r * 0.11f, Color(0xFFE5787E).copy(alpha = 0.88f))
             drawMiniHeart(Offset(cx - r * 0.88f, cy - r * 0.34f + d2), r * 0.08f, Color(0xFFE5787E).copy(alpha = 0.65f))
         }
-        AvatarEmotion.LAUGH, AvatarEmotion.HAPPY -> {
-            val s = 0.85f + sin(phase * 2f) * 0.18f
+        ParticleStyle.SPARKLES -> {
             drawSparkle(Offset(cx + r * 0.88f, cy - r * 0.56f), r * 0.11f * s, VaaniColors.Bone.copy(alpha = 0.90f))
-            drawSparkle(Offset(cx - r * 0.86f, cy - r * 0.38f), r * 0.08f * s, VaaniColors.Ochre.copy(alpha = 0.80f))
+            drawSparkle(Offset(cx - r * 0.86f, cy - r * 0.38f), r * 0.08f * s, VaaniColors.DustyRed.copy(alpha = 0.82f))
         }
-        AvatarEmotion.THINKING -> {
-            for (i in 0..2) {
-                val lift = sin(phase * 2f + i * 0.9f) * 4f
-                drawCircle(
-                    color = VaaniColors.Ochre.copy(alpha = 0.45f + i * 0.22f),
-                    radius = (3f + i * 1.4f).dp.toPx(),
-                    center = Offset(cx + r * (0.62f + i * 0.17f), cy - r * (0.76f + i * 0.08f) + lift)
-                )
+        ParticleStyle.PETALS -> {
+            val p1 = Offset(cx + r * 0.84f + sin(phase) * 6f, cy - r * 0.6f + ((phase / (2f * PI.toFloat())) * r * 1.15f))
+            val p2 = Offset(cx - r * 0.82f - sin(phase + 1.5f) * 5f, cy - r * 0.45f + (((phase + 3f) % (2f * PI.toFloat())) / (2f * PI.toFloat()) * r * 1.0f))
+            drawCircle(Color(0xFFF2A7BF).copy(alpha = 0.85f), r * 0.065f, p1)
+            drawCircle(Color(0xFFF7CBD9).copy(alpha = 0.72f), r * 0.048f, p2)
+        }
+        ParticleStyle.AUTO -> when (emotion) {
+            AvatarEmotion.SHY, AvatarEmotion.LOVE -> {
+                drawMiniHeart(Offset(cx + r * 0.86f, cy - r * 0.58f + d1), r * 0.11f, Color(0xFFE5787E).copy(alpha = 0.88f))
+                drawMiniHeart(Offset(cx - r * 0.88f, cy - r * 0.34f + d2), r * 0.08f, Color(0xFFE5787E).copy(alpha = 0.65f))
             }
+            AvatarEmotion.LAUGH, AvatarEmotion.HAPPY -> {
+                drawSparkle(Offset(cx + r * 0.88f, cy - r * 0.56f), r * 0.11f * s, VaaniColors.Bone.copy(alpha = 0.90f))
+                drawSparkle(Offset(cx - r * 0.86f, cy - r * 0.38f), r * 0.08f * s, VaaniColors.Ochre.copy(alpha = 0.80f))
+            }
+            AvatarEmotion.THINKING -> {
+                for (i in 0..2) {
+                    val lift = sin(phase * 2f + i * 0.9f) * 4f
+                    drawCircle(
+                        color = VaaniColors.Ochre.copy(alpha = 0.45f + i * 0.22f),
+                        radius = (3f + i * 1.4f).dp.toPx(),
+                        center = Offset(cx + r * (0.62f + i * 0.17f), cy - r * (0.76f + i * 0.08f) + lift)
+                    )
+                }
+            }
+            else -> Unit
         }
-        else -> Unit
+        ParticleStyle.OFF -> Unit
     }
 }
 

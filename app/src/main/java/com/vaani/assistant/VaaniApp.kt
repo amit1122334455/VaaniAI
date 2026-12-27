@@ -26,6 +26,7 @@ class VaaniApp : Application() {
     override fun onCreate() {
         super.onCreate()
         preferences = AppPreferences(this)
+        com.vaani.assistant.ui.theme.VaaniColors.applyTheme(preferences.appTheme)
         chatStore = ChatStore(this)
         notesStore = NotesStore(this)
         memoryStore = MemoryStore(this)

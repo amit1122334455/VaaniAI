@@ -43,6 +43,52 @@ enum class AvatarMode(val label: String) {
     VRM_3D("3D VRM / GLB")
 }
 
+enum class AppThemeId(
+    val displayName: String,
+    val bgHex: Long,
+    val surfaceHex: Long,
+    val elevatedHex: Long,
+    val borderHex: Long,
+    val primaryHex: Long,
+    val secondaryHex: Long,
+    val accentHex: Long
+) {
+    MATTE_EDITORIAL("Matte", 0xFF0B0C0E, 0xFF131519, 0xFF1B1E24, 0xFF282B33, 0xFFE6E3DC, 0xFFB8B1A6, 0xFFD65C56),
+    SAKURA_NIGHT("Sakura", 0xFF100B0E, 0xFF191116, 0xFF23181F, 0xFF35242E, 0xFFF4E8EC, 0xFFC7AAB4, 0xFFE882A3),
+    MIDNIGHT_OCEAN("Ocean", 0xFF080C14, 0xFF0F1622, 0xFF162030, 0xFF25344A, 0xFFE2EBF6, 0xFF9FB4CC, 0xFF64A6D8),
+    LAVENDER_DUSK("Lavender", 0xFF0D0A14, 0xFF151021, 0xFF1F182F, 0xFF312647, 0xFFEDE8F5, 0xFFB5A9CA, 0xFFA98BE0),
+    EMERALD_SLATE("Emerald", 0xFF080E0C, 0xFF0F1915, 0xFF16241F, 0xFF243831, 0xFFE3EEE9, 0xFF9FB8AD, 0xFF5EAE84),
+    GOLDEN_MOCHA("Mocha", 0xFF100C09, 0xFF1A140F, 0xFF241C15, 0xFF382C21, 0xFFF0E6D8, 0xFFC4B097, 0xFFD9A162)
+}
+
+enum class AvatarPose(val tag: String, val label: String) {
+    NATURAL("idle", "Natural"),
+    WAVE("wave", "Wave Hi"),
+    SHY("shy", "Shy Lean"),
+    CUTE("cute", "Cute Tilt"),
+    CHEER("cheer", "Cheerful")
+}
+
+enum class CameraFraming(val tag: String, val label: String) {
+    CLOSE_UP("closeup", "Close-Up"),
+    BUST("bust", "Bust"),
+    FULL("full", "Full Body")
+}
+
+enum class AvatarFrame(val label: String) {
+    CIRCLE("Halo Circle"),
+    ARCH("Soft Arch"),
+    ROUNDED("Editorial Card")
+}
+
+enum class ParticleStyle(val label: String) {
+    AUTO("Mood Auto"),
+    HEARTS("Hearts"),
+    SPARKLES("Sparkles"),
+    PETALS("Sakura Petals"),
+    OFF("Clean")
+}
+
 enum class GeminiVoice(val apiName: String, val label: String) {
     LEDA("Leda", "Leda (Youthful & Cute)"),
     AOEDE("Aoede", "Aoede (Warm & Breezy)"),

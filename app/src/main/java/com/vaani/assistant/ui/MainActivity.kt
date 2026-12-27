@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            VaaniTheme {
+            VaaniTheme(themeId = VaaniColors.activeTheme) {
                 Surface(modifier = Modifier.fillMaxSize(), color = VaaniColors.Background) {
                     VaaniMainShell()
                 }
@@ -288,7 +288,12 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         customVrmFile = vm.customVrmFile,
                         onSelectAvatarMode = vm::selectAvatarMode,
                         onPickVrmFile = { vrmPickerLauncher.launch(arrayOf("*/*")) },
-                        onClearVrmFile = vm::clearVrmModel
+                        onClearVrmFile = vm::clearVrmModel,
+                        onSelectTheme = vm::selectAppTheme,
+                        onSelectPose = vm::selectAvatarPose,
+                        onSelectFraming = vm::selectCameraFraming,
+                        onSelectFrame = vm::selectAvatarFrame,
+                        onSelectParticles = vm::selectParticleStyle
                     )
                 }
             }
@@ -460,6 +465,9 @@ private fun CompanionTabContent(
                     emotion = currentEmotion,
                     voicePhase = voicePhase,
                     mouthAmplitude = speechAmp,
+                    pose = settings.avatarPose,
+                    framing = settings.cameraFraming,
+                    accentHex = settings.appTheme.accentHex,
                     size = avatarSize,
                     onDoubleTap = onAvatarDoubleTap
                 )
@@ -469,6 +477,9 @@ private fun CompanionTabContent(
                     voicePhase = voicePhase,
                     mouthAmplitude = speechAmp,
                     listeningRms = rmsLevel,
+                    frameStyle = settings.avatarFrame,
+                    particleStyle = settings.particleStyle,
+                    pose = settings.avatarPose,
                     size = avatarSize,
                     onTap = onAvatarTap,
                     onDoubleTap = onAvatarDoubleTap

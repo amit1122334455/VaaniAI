@@ -3,8 +3,13 @@ package com.vaani.assistant.data.storage
 import android.content.Context
 import android.content.SharedPreferences
 import com.vaani.assistant.data.model.AiProvider
+import com.vaani.assistant.data.model.AppThemeId
+import com.vaani.assistant.data.model.AvatarFrame
 import com.vaani.assistant.data.model.AvatarMode
+import com.vaani.assistant.data.model.AvatarPose
+import com.vaani.assistant.data.model.CameraFraming
 import com.vaani.assistant.data.model.GeminiVoice
+import com.vaani.assistant.data.model.ParticleStyle
 import com.vaani.assistant.data.model.VoiceEngine
 import com.vaani.assistant.data.model.VoiceLanguage
 import java.io.File
@@ -122,6 +127,42 @@ class AppPreferences(private val context: Context) {
     val hasCustomVrm: Boolean
         get() = customVrmFile.exists() && customVrmFile.length() > 1024L
 
+    // Theme & Character Customization
+    var appTheme: AppThemeId
+        get() {
+            val raw = prefs.getString(KEY_THEME, AppThemeId.MATTE_EDITORIAL.name)
+            return AppThemeId.entries.firstOrNull { it.name == raw } ?: AppThemeId.MATTE_EDITORIAL
+        }
+        set(value) = prefs.edit().putString(KEY_THEME, value.name).apply()
+
+    var avatarPose: AvatarPose
+        get() {
+            val raw = prefs.getString(KEY_POSE, AvatarPose.NATURAL.name)
+            return AvatarPose.entries.firstOrNull { it.name == raw } ?: AvatarPose.NATURAL
+        }
+        set(value) = prefs.edit().putString(KEY_POSE, value.name).apply()
+
+    var cameraFraming: CameraFraming
+        get() {
+            val raw = prefs.getString(KEY_FRAMING, CameraFraming.BUST.name)
+            return CameraFraming.entries.firstOrNull { it.name == raw } ?: CameraFraming.BUST
+        }
+        set(value) = prefs.edit().putString(KEY_FRAMING, value.name).apply()
+
+    var avatarFrame: AvatarFrame
+        get() {
+            val raw = prefs.getString(KEY_FRAME, AvatarFrame.CIRCLE.name)
+            return AvatarFrame.entries.firstOrNull { it.name == raw } ?: AvatarFrame.CIRCLE
+        }
+        set(value) = prefs.edit().putString(KEY_FRAME, value.name).apply()
+
+    var particleStyle: ParticleStyle
+        get() {
+            val raw = prefs.getString(KEY_PARTICLES, ParticleStyle.AUTO.name)
+            return ParticleStyle.entries.firstOrNull { it.name == raw } ?: ParticleStyle.AUTO
+        }
+        set(value) = prefs.edit().putString(KEY_PARTICLES, value.name).apply()
+
     companion object {
         private const val KEY_PROVIDER = "active_provider"
         private const val KEY_VOICE_ENGINE = "voice_engine"
@@ -137,6 +178,11 @@ class AppPreferences(private val context: Context) {
         private const val KEY_ASSISTANT_NAME = "assistant_name"
         private const val KEY_AVATAR_MODE = "avatar_mode"
         private const val KEY_VRM_NAME = "vrm_model_name"
+        private const val KEY_THEME = "app_theme"
+        private const val KEY_POSE = "avatar_pose"
+        private const val KEY_FRAMING = "camera_framing"
+        private const val KEY_FRAME = "avatar_frame"
+        private const val KEY_PARTICLES = "particle_style"
         // Default warm friendly ElevenLabs premade voice (user can swap anytime)
         const val DEFAULT_ELEVENLABS_VOICE = "cgSgspJ2msm6clMCkdW9"
     }
