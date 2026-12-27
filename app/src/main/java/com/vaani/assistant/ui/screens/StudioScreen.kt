@@ -134,7 +134,7 @@ fun StudioScreen(
                     voicePhase = previewVoicePhase,
                     mouthAmplitude = previewMouthAmp,
                     listeningRms = 0f,
-                    size = 112.dp,
+                    size = 148.dp,
                     onTap = { onTestMood(AvatarEmotion.LAUGH) },
                     onDoubleTap = { onTestMood(AvatarEmotion.SHY) }
                 )

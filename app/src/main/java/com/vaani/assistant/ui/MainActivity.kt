@@ -372,9 +372,9 @@ private fun CompanionTabContent(
     val listState = rememberLazyListState()
 
     val targetAvatarSize = when {
-        imeOpen -> 80.dp
-        messages.isEmpty() -> 212.dp
-        else -> 118.dp
+        imeOpen -> 86.dp
+        messages.isEmpty() -> 240.dp
+        else -> 134.dp
     }
     val avatarSize by animateDpAsState(
         targetValue = targetAvatarSize,
