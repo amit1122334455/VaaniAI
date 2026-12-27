@@ -7,10 +7,10 @@
     * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
     html, body {
       width: 100%; height: 100%; overflow: hidden;
-      background: transparent;
+      background: #FAF0EE;
       touch-action: none;
     }
-    canvas { display: block; width: 100%; height: 100%; }
+    canvas { display: block; width: 100vw; height: 100vh; position: fixed; inset: 0; }
     #status {
       position: fixed; inset: 0;
       display: flex; align-items: center; justify-content: center;
@@ -39,20 +39,36 @@
     const statusEl = document.getElementById('status');
 
     // Protect against 0x0 initial Android Compose WebView layout (prevents NaN camera aspect!)
+    const urlParams = new URLSearchParams(window.location.search);
+    const initialBgHex = '#' + (urlParams.get('bg') || 'FAF0EE');
+    document.documentElement.style.background = initialBgHex;
+    document.body.style.background = initialBgHex;
+
     const initW = Math.max(window.innerWidth || 0, 240);
     const initH = Math.max(window.innerHeight || 0, 240);
 
-    // Renderer tuned for crisp matte look & silky 60–120fps on Android 12+
-    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
+    // OPAQUE theme-matched WebGL surface — avoids blank transparent SurfaceTexture bug on Nothing OS / Adreno!
+    const renderer = new THREE.WebGLRenderer({ alpha: false, antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(initW, initH);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    renderer.setClearColor(0x000000, 0);
+    renderer.setClearColor(new THREE.Color(initialBgHex), 1);
     document.body.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
+    scene.background = new THREE.Color(initialBgHex);
+
+    window.vaaniSetBg = function(hexStr) {
+      try {
+        const c = new THREE.Color(hexStr);
+        scene.background = c;
+        renderer.setClearColor(c, 1);
+        document.documentElement.style.background = hexStr;
+        document.body.style.background = hexStr;
+      } catch (_) {}
+    };
 
     const camera = new THREE.PerspectiveCamera(30, initW / initH, 0.05, 50);
     camera.position.set(0, 1.35, 1.22);
