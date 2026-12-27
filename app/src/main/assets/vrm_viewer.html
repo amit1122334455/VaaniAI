@@ -49,6 +49,7 @@
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
+    renderer.setClearColor(0x000000, 0);
     document.body.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -406,8 +407,10 @@
       if (window.VaaniBridge?.onModelLoaded) window.VaaniBridge.onModelLoaded(true, 'Built-in 3D Anime ready');
     }
 
+    let isLoadingModel = false;
+
     window.vaaniShowBuiltinAnime = (tag) => {
-      if (currentVrm) return;
+      if (currentVrm || isLoadingModel) return;
       window.vaaniLoadModel('https://appassets.androidplatform.net/assets/models/bhumika.vrm');
     };
 
@@ -475,40 +478,55 @@
     }
 
     window.vaaniLoadModel = function(url) {
+      if (isLoadingModel && url.includes('bhumika.vrm')) return;
+      isLoadingModel = true;
       statusEl.style.display = 'flex';
-      statusEl.textContent = 'Loading 3D model…';
+      statusEl.textContent = 'Loading 3D…';
       disposeCurrent();
 
       loader.load(
         url,
         (gltf) => {
-          const vrm = gltf.userData.vrm;
-          if (vrm) {
-            VRMUtils.removeUnnecessaryVertices(gltf.scene);
-            VRMUtils.removeUnnecessaryJoints(gltf.scene);
-            VRMUtils.rotateVRM0(vrm);
-            relaxTpose(vrm);
-            currentVrm = vrm;
-            currentRoot = vrm.scene;
-            scene.add(vrm.scene);
-            frameObject(vrm.scene, true);
+          isLoadingModel = false;
+          try {
+            const vrm = gltf.userData?.vrm;
+            if (vrm) {
+              // DO NOT call removeUnnecessaryVertices — throws on InterleavedBufferAttribute in VRoid models!
+              try { VRMUtils.rotateVRM0(vrm); } catch (_) {}
+              vrm.scene.traverse((obj) => { obj.frustumCulled = false; });
+              relaxTpose(vrm);
+              currentVrm = vrm;
+              currentRoot = vrm.scene;
+              scene.add(vrm.scene);
+              frameObject(vrm.scene, true);
+              statusEl.style.display = 'none';
+              if (window.VaaniBridge?.onModelLoaded) window.VaaniBridge.onModelLoaded(true, 'VRM loaded');
+            } else {
+              gltf.scene.traverse((obj) => { obj.frustumCulled = false; });
+              currentRoot = gltf.scene;
+              scene.add(gltf.scene);
+              frameObject(gltf.scene, false);
+              statusEl.style.display = 'none';
+              if (window.VaaniBridge?.onModelLoaded) window.VaaniBridge.onModelLoaded(true, 'GLB loaded');
+            }
+          } catch (ex) {
+            console.error('VRM post-load error:', ex);
             statusEl.style.display = 'none';
-            if (window.VaaniBridge?.onModelLoaded) window.VaaniBridge.onModelLoaded(true, 'VRM loaded');
-          } else {
-            currentRoot = gltf.scene;
-            scene.add(gltf.scene);
-            frameObject(gltf.scene, false);
-            statusEl.style.display = 'none';
-            if (window.VaaniBridge?.onModelLoaded) window.VaaniBridge.onModelLoaded(true, 'GLB loaded');
+            try {
+              buildBuiltinAnime('bhumika');
+            } catch (_) {
+              if (window.VaaniBridge?.onModelLoaded) window.VaaniBridge.onModelLoaded(false, String(ex));
+            }
           }
         },
         (progress) => {
-          if (progress.total > 0) {
+          if (progress && progress.total > 0) {
             const pct = Math.min(99, Math.round((progress.loaded / progress.total) * 100));
             statusEl.textContent = `Loading 3D… ${pct}%`;
           }
         },
         (error) => {
+          isLoadingModel = false;
           console.error('Model load error:', error);
           try {
             buildBuiltinAnime('bhumika');
