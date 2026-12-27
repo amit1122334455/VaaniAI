@@ -386,10 +386,14 @@ class ExpressiveVoiceEngine(
                         voiceSettings.put("style", style)
                     }
 
+                    val hasDevanagari = text.any { it in '\u0900'..'\u097F' }
                     val body = JSONObject()
                         .put("text", text)
                         .put("model_id", modelId)
                         .put("voice_settings", voiceSettings)
+                    if (hasDevanagari && modelId != "eleven_multilingual_v2") {
+                        body.put("language_code", "hi")
+                    }
 
                     val url = "https://api.elevenlabs.io/v1/text-to-speech/$voiceId"
                     val req = Request.Builder()
@@ -427,7 +431,12 @@ class ExpressiveVoiceEngine(
 
                 val file = resPair.first
                 if (file != null) {
-                    _voiceStatus.value = "Playing: ElevenLabs ($modelId)"
+                    val usedFallbackVoice = voiceId != preferences.elevenLabsVoiceId
+                    _voiceStatus.value = if (usedFallbackVoice) {
+                        "Playing: ElevenLabs account voice (custom ID locked)"
+                    } else {
+                        "Playing: ElevenLabs ($modelId)"
+                    }
                     playMp3File(file)
                     return true
                 }

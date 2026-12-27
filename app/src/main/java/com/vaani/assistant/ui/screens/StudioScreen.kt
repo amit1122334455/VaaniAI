@@ -648,11 +648,7 @@ fun StudioScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = when (lang) {
-                                VoiceLanguage.HINGLISH -> "Hinglish"
-                                VoiceLanguage.ENGLISH_IN -> "English IN"
-                                VoiceLanguage.ENGLISH_US -> "English US"
-                            },
+                            text = lang.label,
                             style = MaterialTheme.typography.labelMedium,
                             color = if (selected) VaaniColors.Bone else VaaniColors.Taupe
                         )

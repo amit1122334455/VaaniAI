@@ -118,6 +118,7 @@ class AgentOrchestrator(
         val assistantName = preferences.assistantName
         val userName = preferences.userName
         val langHint = when (preferences.voiceLanguage) {
+            VoiceLanguage.HINDI -> "ALWAYS reply in natural, soft, everyday conversational Hindi written in Devanagari script (हिंदी में लिखो, जैसे 'अरे... ऐसे मत देखो ना, मैं तुम्हारी मदद कर देती हूँ।'). Keep common app names natural (WhatsApp, Instagram, YouTube) in English or simple Hindi."
             VoiceLanguage.HINGLISH -> "Reply naturally in the user's language (Hindi/Hinglish/English). Default to concise, friendly Hinglish (Roman script) when unsure."
             VoiceLanguage.ENGLISH_IN -> "Reply concisely in clear, natural Indian English unless the user speaks Hindi."
             VoiceLanguage.ENGLISH_US -> "Reply concisely in clear, natural English."

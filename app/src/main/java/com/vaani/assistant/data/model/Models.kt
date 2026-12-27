@@ -119,9 +119,10 @@ enum class AvatarEmotion(val tag: String, val label: String) {
 }
 
 enum class VoiceLanguage(val code: String, val label: String) {
-    HINGLISH("hi-IN", "Hindi / Hinglish"),
-    ENGLISH_IN("en-IN", "English (India)"),
-    ENGLISH_US("en-US", "English (US)")
+    HINDI("hi-IN", "हिंदी"),
+    HINGLISH("hi-IN", "Hinglish"),
+    ENGLISH_IN("en-IN", "EN-IN"),
+    ENGLISH_US("en-US", "EN-US")
 }
 
 enum class MessageRole {

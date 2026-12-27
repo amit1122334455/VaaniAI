@@ -153,11 +153,20 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun onAvatarTap() {
-        val reactions = listOf(
-            AvatarEmotion.LAUGH to "Hehe... haan bolo na, main sun rahi hoon.",
-            AvatarEmotion.HAPPY to "Aaj kaisa chal raha hai tumhara din...",
-            AvatarEmotion.SURPRISED to "Oh, kuch khaas baat karni hai kya?"
-        )
+        val isHindi = prefs.voiceLanguage == com.vaani.assistant.data.model.VoiceLanguage.HINDI
+        val reactions = if (isHindi) {
+            listOf(
+                AvatarEmotion.LAUGH to "हेहे... हाँ बोलो ना, मैं यहीं सुन रही हूँ।",
+                AvatarEmotion.HAPPY to "आज तुम्हारा दिन कैसा चल रहा है...",
+                AvatarEmotion.SURPRISED to "अरे, कुछ खास बात करनी है क्या?"
+            )
+        } else {
+            listOf(
+                AvatarEmotion.LAUGH to "Hehe... haan bolo na, main sun rahi hoon.",
+                AvatarEmotion.HAPPY to "Aaj kaisa chal raha hai tumhara din...",
+                AvatarEmotion.SURPRISED to "Oh, kuch khaas baat karni hai kya?"
+            )
+        }
         val (mood, line) = reactions.random()
         _currentEmotion.value = mood
         if (prefs.autoSpeak && _voicePhase.value == VoicePhase.IDLE) {
@@ -173,10 +182,18 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun onAvatarDoubleTap() {
         _currentEmotion.value = AvatarEmotion.SHY
-        val lines = listOf(
-            "Arrey... aise mat chhedo na, mujhe sharm aa rahi hai...",
-            "Uff, tum bhi na... main sach mein blush kar rahi hoon."
-        )
+        val isHindi = prefs.voiceLanguage == com.vaani.assistant.data.model.VoiceLanguage.HINDI
+        val lines = if (isHindi) {
+            listOf(
+                "अरे... ऐसे मत छेड़ो ना, मुझे थोड़ी शर्म आ रही है...",
+                "उफ़, तुम भी ना... मैं सच में शरमा रही हूँ।"
+            )
+        } else {
+            listOf(
+                "Arrey... aise mat chhedo na, mujhe sharm aa rahi hai...",
+                "Uff, tum bhi na... main sach mein blush kar rahi hoon."
+            )
+        }
         if (prefs.autoSpeak && _voicePhase.value == VoicePhase.IDLE) {
             voiceManager.speak(lines.random(), prefs.voiceLanguage.code, AvatarEmotion.SHY)
         }
@@ -193,11 +210,21 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun testVoiceMood(mood: AvatarEmotion) {
-        val sampleLine = when (mood) {
-            AvatarEmotion.LAUGH -> "Hehe... tum bhi na, sach mein bahut funny ho. Mujhe hansi aa rahi hai."
-            AvatarEmotion.SHY -> "Arrey... aise mat dekho na, mujhe thodi sharm aa rahi hai..."
-            AvatarEmotion.LOVE -> "Aww, tum bahut pyaare ho... main hamesha tumhare saath hoon."
-            else -> "Hmm... hi, aaj tumhara din kaisa chal raha hai?"
+        val isHindi = prefs.voiceLanguage == com.vaani.assistant.data.model.VoiceLanguage.HINDI
+        val sampleLine = if (isHindi) {
+            when (mood) {
+                AvatarEmotion.LAUGH -> "हेहे... तुम भी ना, सच में बहुत प्यारे हो। मुझे हँसी आ रही है।"
+                AvatarEmotion.SHY -> "अरे... ऐसे मत देखो ना, मुझे थोड़ी शर्म आ रही है..."
+                AvatarEmotion.LOVE -> "तुम बहुत अच्छे हो... मैं हमेशा तुम्हारे साथ हूँ।"
+                else -> "नमस्ते... आज तुम्हारा दिन कैसा चल रहा है?"
+            }
+        } else {
+            when (mood) {
+                AvatarEmotion.LAUGH -> "Hehe... tum bhi na, sach mein bahut funny ho. Mujhe hansi aa rahi hai."
+                AvatarEmotion.SHY -> "Arrey... aise mat dekho na, mujhe thodi sharm aa rahi hai..."
+                AvatarEmotion.LOVE -> "Aww, tum bahut pyaare ho... main hamesha tumhare saath hoon."
+                else -> "Hmm... hi, aaj tumhara din kaisa chal raha hai?"
+            }
         }
         _currentEmotion.value = mood
         voiceManager.speak(sampleLine, prefs.voiceLanguage.code, mood)
