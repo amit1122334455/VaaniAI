@@ -12,8 +12,8 @@ android {
         applicationId = "com.vaani.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "9.0.0"
+        versionCode = 12
+        versionName = "9.1.0"
 
         vectorDrawables {
             useSupportLibrary = true

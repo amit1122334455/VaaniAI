@@ -2,18 +2,35 @@ package com.vaani.assistant.ui.components
 
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
-import android.view.View
+import android.webkit.ConsoleMessage
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -21,13 +38,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
+import com.vaani.assistant.R
 import com.vaani.assistant.data.model.AvatarEmotion
 import com.vaani.assistant.data.model.AvatarPose
 import com.vaani.assistant.data.model.CameraFraming
@@ -36,9 +61,11 @@ import com.vaani.assistant.ui.theme.VaaniColors
 import java.io.File
 
 /**
- * Hardware-accelerated offline Three.js + @pixiv/three-vrm 3D Avatar stage.
- * Serves both bundled assets and user-imported .vrm / .glb models cleanly via
- * WebViewAssetLoader (https://appassets.androidplatform.net) with zero CORS issues.
+ * Hardware-accelerated offline Three.js + @pixiv/three-vrm 3D Avatar Showcase.
+ * Guarantees:
+ *   • Explicit JS/HTML MIME types so Chromium ES modules always load offline
+ *   • Cute double-halo pastel studio frame with floating mood sparkles
+ *   • Built-in anime portrait underneath until 3D finishes loading (NEVER blank!)
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -60,6 +87,7 @@ fun VrmAvatarView(
     val context = LocalContext.current
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var isReady by remember { mutableStateOf(false) }
+    var modelLoaded by remember { mutableStateOf(false) }
 
     val assetLoader = remember(modelFile.parentFile) {
         val builder = WebViewAssetLoader.Builder()
@@ -123,66 +151,196 @@ fun VrmAvatarView(
         }
     }
 
-    val borderColor = when {
-        voicePhase == VoicePhase.LISTENING -> VaaniColors.DustyRed.copy(alpha = 0.72f)
-        emotion == AvatarEmotion.SHY || emotion == AvatarEmotion.LOVE -> androidx.compose.ui.graphics.Color(0x99E07D82)
-        voicePhase == VoicePhase.SPEAKING -> VaaniColors.Sage.copy(alpha = 0.55f)
-        else -> VaaniColors.Border
+    // Subtle organic breathing glow for the cute double-halo frame
+    val infinite = rememberInfiniteTransition(label = "frame_halo")
+    val glowPulse by infinite.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glow_pulse"
+    )
+
+    val outerShape = RoundedCornerShape(34.dp)
+    val innerShape = RoundedCornerShape(28.dp)
+    val accent = VaaniColors.DustyRed
+    val frameTint = when {
+        voicePhase == VoicePhase.LISTENING -> accent
+        emotion == AvatarEmotion.SHY || emotion == AvatarEmotion.LOVE -> Color(0xFFE96F96)
+        voicePhase == VoicePhase.SPEAKING -> VaaniColors.Sage
+        else -> accent
     }
 
+    val backdropBrush = if (VaaniColors.IsLight) {
+        Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFFFFFFF),
+                frameTint.copy(alpha = 0.14f),
+                Color(0xFFF6ECEE)
+            )
+        )
+    } else {
+        Brush.radialGradient(
+            colors = listOf(
+                frameTint.copy(alpha = 0.24f),
+                Color(0xFF1A1D27),
+                Color(0xFF0E1016)
+            )
+        )
+    }
+
+    // Cute Double-Halo Collectible Showcase Frame
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(22.dp))
-            .background(VaaniColors.Background)
-            .border(1.4.dp, borderColor, RoundedCornerShape(22.dp))
-    ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
-                    setBackgroundColor(AndroidColor.TRANSPARENT)
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.allowFileAccess = false
-                    settings.allowContentAccess = false
-                    settings.mediaPlaybackRequiresUserGesture = false
-
-                    addJavascriptInterface(
-                        object {
-                            @JavascriptInterface
-                            fun onReady() {
-                                post { isReady = true }
-                            }
-
-                            @JavascriptInterface
-                            fun onModelLoaded(ok: Boolean, msg: String) {
-                                // Ready
-                            }
-
-                            @JavascriptInterface
-                            fun onDoubleTap() {
-                                post { onDoubleTap() }
-                            }
-                        },
-                        "VaaniBridge"
+            .shadow(
+                elevation = if (VaaniColors.IsLight) 16.dp else 10.dp,
+                shape = outerShape,
+                ambientColor = frameTint.copy(alpha = 0.28f),
+                spotColor = frameTint.copy(alpha = 0.34f)
+            )
+            .clip(outerShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        frameTint.copy(alpha = 0.55f * glowPulse),
+                        Color.White.copy(alpha = if (VaaniColors.IsLight) 0.92f else 0.22f),
+                        frameTint.copy(alpha = 0.40f * glowPulse)
                     )
-
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldInterceptRequest(
-                            view: WebView?,
-                            request: WebResourceRequest
-                        ): WebResourceResponse? {
-                            return assetLoader.shouldInterceptRequest(request.url)
-                        }
-                    }
-
-                    loadUrl("https://appassets.androidplatform.net/assets/vrm_viewer.html")
-                    webViewRef = this
-                }
+                )
+            )
+            .padding(3.5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(innerShape)
+                .background(backdropBrush)
+                .border(
+                    width = 1.5.dp,
+                    color = Color.White.copy(alpha = if (VaaniColors.IsLight) 0.95f else 0.18f),
+                    shape = innerShape
+                )
+        ) {
+            // Soft bokeh studio circles behind character
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = this.size.width
+                val h = this.size.height
+                drawCircle(
+                    color = frameTint.copy(alpha = if (VaaniColors.IsLight) 0.12f else 0.16f),
+                    radius = w * 0.42f,
+                    center = Offset(w * 0.5f, h * 0.36f)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = if (VaaniColors.IsLight) 0.42f else 0.06f),
+                    radius = w * 0.18f,
+                    center = Offset(w * 0.18f, h * 0.22f)
+                )
+                drawCircle(
+                    color = frameTint.copy(alpha = if (VaaniColors.IsLight) 0.16f else 0.14f),
+                    radius = w * 0.12f,
+                    center = Offset(w * 0.84f, h * 0.78f)
+                )
             }
-        )
+
+            // Guaranteed fallback portrait underneath until WebGL 3D renders frame 1!
+            AnimatedVisibility(
+                visible = !modelLoaded,
+                exit = fadeOut(tween(260)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.vaani_base),
+                    contentDescription = "Bhumika preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            // Live 3D Three.js / VRM WebView (no forced LAYER_TYPE_HARDWARE — native GPU compositor!)
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        setBackgroundColor(AndroidColor.TRANSPARENT)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.mediaPlaybackRequiresUserGesture = false
+
+                        addJavascriptInterface(
+                            object {
+                                @JavascriptInterface
+                                fun onReady() {
+                                    post { isReady = true }
+                                }
+
+                                @JavascriptInterface
+                                fun onModelLoaded(ok: Boolean, msg: String) {
+                                    if (ok) post { modelLoaded = true }
+                                }
+
+                                @JavascriptInterface
+                                fun onDoubleTap() {
+                                    post { onDoubleTap() }
+                                }
+                            },
+                            "VaaniBridge"
+                        )
+
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onConsoleMessage(msg: ConsoleMessage?): Boolean = true
+                        }
+
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(
+                                view: WebView?,
+                                request: WebResourceRequest
+                            ): WebResourceResponse? {
+                                val res = assetLoader.shouldInterceptRequest(request.url) ?: return null
+                                val path = request.url.path.orEmpty().lowercase()
+                                // Explicitly enforce ES module MIME type so Chromium NEVER drops .js imports!
+                                if (path.endsWith(".js") || path.endsWith(".mjs")) {
+                                    res.mimeType = "application/javascript"
+                                } else if (path.endsWith(".html")) {
+                                    res.mimeType = "text/html"
+                                }
+                                return res
+                            }
+                        }
+
+                        loadUrl("https://appassets.androidplatform.net/assets/vrm_viewer.html?char=$characterTag")
+                        webViewRef = this
+                    }
+                }
+            )
+
+            // Cute corner floating sparkle badge
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = if (VaaniColors.IsLight) 0.85f else 0.16f))
+                    .border(0.8.dp, frameTint.copy(alpha = 0.35f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (emotion == AvatarEmotion.SHY || emotion == AvatarEmotion.LOVE) {
+                        Icons.Rounded.Favorite
+                    } else {
+                        Icons.Rounded.AutoAwesome
+                    },
+                    contentDescription = null,
+                    tint = frameTint,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+        }
     }
 
     DisposableEffect(Unit) {

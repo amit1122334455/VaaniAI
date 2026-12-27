@@ -38,19 +38,35 @@
 
     const statusEl = document.getElementById('status');
 
+    // Protect against 0x0 initial Android Compose WebView layout (prevents NaN camera aspect!)
+    const initW = Math.max(window.innerWidth || 0, 240);
+    const initH = Math.max(window.innerHeight || 0, 240);
+
     // Renderer tuned for crisp matte look & silky 60–120fps on Android 12+
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setSize(initW, initH);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.08;
     document.body.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
 
-    const camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.05, 50);
-    camera.position.set(0, 1.42, 1.35);
+    const camera = new THREE.PerspectiveCamera(30, initW / initH, 0.05, 50);
+    camera.position.set(0, 1.35, 1.22);
+
+    function syncSize() {
+      const w = Math.max(window.innerWidth || 0, 1);
+      const h = Math.max(window.innerHeight || 0, 1);
+      if (w < 4 || h < 4) return;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+    }
+    if (window.ResizeObserver) {
+      new ResizeObserver(syncSize).observe(document.documentElement);
+    }
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -386,6 +402,7 @@
       }
       controls.update();
       statusEl.textContent = '';
+      statusEl.style.display = 'none';
       if (window.VaaniBridge?.onModelLoaded) window.VaaniBridge.onModelLoaded(true, 'Built-in 3D Anime ready');
     }
 
@@ -769,11 +786,19 @@
 
     animate();
 
-    window.addEventListener('resize', () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    });
+    window.addEventListener('resize', syncSize);
+
+    // Auto-build the adorable built-in 3D anime character IMMEDIATELY on load!
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const initialChar = params.get('char') || 'bhumika';
+      syncSize();
+      buildBuiltinAnime(initialChar);
+    } catch (err) {
+      console.error('Builtin 3D init error:', err);
+      statusEl.style.display = 'none';
+      if (window.VaaniBridge?.onModelLoaded) window.VaaniBridge.onModelLoaded(false, String(err));
+    }
 
     // Notify Android bridge the WebGL viewer is ready
     if (window.VaaniBridge?.onReady) window.VaaniBridge.onReady();
