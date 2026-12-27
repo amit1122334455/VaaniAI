@@ -1,12 +1,15 @@
 package com.vaani.assistant.ui
 
 import android.app.Application
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vaani.assistant.VaaniApp
 import com.vaani.assistant.data.ai.AgentOrchestrator
 import com.vaani.assistant.data.model.AiProvider
 import com.vaani.assistant.data.model.AvatarEmotion
+import com.vaani.assistant.data.model.AvatarMode
 import com.vaani.assistant.data.model.ChatMessage
 import com.vaani.assistant.data.model.GeminiVoice
 import com.vaani.assistant.data.model.MemoryFact
@@ -44,7 +47,11 @@ data class SettingsUiState(
     val confirmSensitive: Boolean = true,
     val bubbleEnabled: Boolean = false,
     val userName: String = "",
-    val assistantName: String = "Vaani"
+    val assistantName: String = "Vaani",
+    val avatarMode: AvatarMode = AvatarMode.ANIME_2D,
+    val vrmModelName: String = "",
+    val hasCustomVrm: Boolean = false,
+    val vrmVersion: Int = 0
 )
 
 class AssistantViewModel(application: Application) : AndroidViewModel(application) {
@@ -81,6 +88,9 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _pendingConfirmation = MutableStateFlow<PendingConfirmation?>(null)
     val pendingConfirmation: StateFlow<PendingConfirmation?> = _pendingConfirmation.asStateFlow()
+
+    private val _vrmVersion = MutableStateFlow(0)
+    val customVrmFile get() = prefs.customVrmFile
 
     private val _settings = MutableStateFlow(readSettings())
     val settings: StateFlow<SettingsUiState> = _settings.asStateFlow()
@@ -457,6 +467,54 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _settings.value = readSettings()
     }
 
+    fun selectAvatarMode(mode: AvatarMode) {
+        if (mode == AvatarMode.VRM_3D && !prefs.hasCustomVrm) {
+            _statusHint.value = "Pehle Studio se .vrm ya .glb 3D model import karo!"
+            return
+        }
+        prefs.avatarMode = mode
+        _settings.value = readSettings()
+    }
+
+    fun importVrmModel(uri: Uri) {
+        viewModelScope.launch {
+            val displayName = resolveDisplayName(uri) ?: "Custom 3D Model"
+            val copied = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.openInputStream(uri)?.use { input ->
+                        prefs.customVrmFile.outputStream().use { out ->
+                            input.copyTo(out)
+                        }
+                    }
+                    prefs.hasCustomVrm
+                }.getOrDefault(false)
+            }
+            if (copied) {
+                prefs.vrmModelName = displayName
+                prefs.avatarMode = AvatarMode.VRM_3D
+                _vrmVersion.value += 1
+                _statusHint.value = null
+            } else {
+                _statusHint.value = "Could not import 3D file. Pick a valid .vrm or .glb file."
+            }
+            _settings.value = readSettings()
+        }
+    }
+
+    fun clearVrmModel() {
+        runCatching { prefs.customVrmFile.delete() }
+        prefs.vrmModelName = ""
+        prefs.avatarMode = AvatarMode.ANIME_2D
+        _vrmVersion.value += 1
+        _settings.value = readSettings()
+    }
+
+    private fun resolveDisplayName(uri: Uri): String? = runCatching {
+        app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
+
     fun setBubbleEnabled(enabled: Boolean) {
         prefs.bubbleEnabled = enabled
         if (enabled) {
@@ -484,7 +542,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             confirmSensitive = prefs.confirmSensitiveActions,
             bubbleEnabled = prefs.bubbleEnabled,
             userName = prefs.userName,
-            assistantName = prefs.assistantName
+            assistantName = prefs.assistantName,
+            avatarMode = prefs.avatarMode,
+            vrmModelName = prefs.vrmModelName,
+            hasCustomVrm = prefs.hasCustomVrm,
+            vrmVersion = _vrmVersion.value
         )
     }
 

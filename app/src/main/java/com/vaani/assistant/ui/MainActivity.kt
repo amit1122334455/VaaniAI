@@ -91,6 +91,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vaani.assistant.data.model.AvatarEmotion
+import com.vaani.assistant.data.model.AvatarMode
 import com.vaani.assistant.data.model.ChatMessage
 import com.vaani.assistant.data.model.MessageRole
 import com.vaani.assistant.data.model.PendingConfirmation
@@ -99,6 +100,7 @@ import com.vaani.assistant.data.model.VoicePhase
 import com.vaani.assistant.ui.components.MiniWaveBars
 import com.vaani.assistant.ui.components.VaaniAvatar3D
 import com.vaani.assistant.ui.components.VoiceOrb
+import com.vaani.assistant.ui.components.VrmAvatarView
 import com.vaani.assistant.ui.screens.CommandsScreen
 import com.vaani.assistant.ui.screens.MemoryScreen
 import com.vaani.assistant.ui.screens.StudioScreen
@@ -169,6 +171,12 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permRefreshKey++ }
 
+    val vrmPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) vm.importVrmModel(uri)
+    }
+
     fun triggerMic() {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (voicePhase != VoicePhase.IDLE) {
@@ -214,6 +222,7 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         statusHint = statusHint,
                         pendingConfirm = pendingConfirm,
                         settings = settings,
+                        customVrmFile = vm.customVrmFile,
                         imeOpen = imeOpen,
                         onClearChat = vm::clearChat,
                         onOpenStudio = { currentTab = AppTab.STUDIO },
@@ -275,7 +284,11 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         onBubbleToggle = vm::setBubbleEnabled,
                         onRequestRuntimePermissions = { perms -> multiPermLauncher.launch(perms) },
                         onUserNameChange = vm::updateUserName,
-                        onAssistantNameChange = vm::updateAssistantName
+                        onAssistantNameChange = vm::updateAssistantName,
+                        customVrmFile = vm.customVrmFile,
+                        onSelectAvatarMode = vm::selectAvatarMode,
+                        onPickVrmFile = { vrmPickerLauncher.launch(arrayOf("*/*")) },
+                        onClearVrmFile = vm::clearVrmModel
                     )
                 }
             }
@@ -357,6 +370,7 @@ private fun CompanionTabContent(
     statusHint: String?,
     pendingConfirm: PendingConfirmation?,
     settings: SettingsUiState,
+    customVrmFile: java.io.File,
     imeOpen: Boolean,
     onClearChat: () -> Unit,
     onOpenStudio: () -> Unit,
@@ -432,22 +446,34 @@ private fun CompanionTabContent(
             }
         }
 
-        // Live 3D Companion Stage
+        // Live Companion Stage (2D Anime Girl OR True 3D VRM/GLB Model)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .animateContentSize(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            VaaniAvatar3D(
-                emotion = currentEmotion,
-                voicePhase = voicePhase,
-                mouthAmplitude = speechAmp,
-                listeningRms = rmsLevel,
-                size = avatarSize,
-                onTap = onAvatarTap,
-                onDoubleTap = onAvatarDoubleTap
-            )
+            if (settings.avatarMode == AvatarMode.VRM_3D && settings.hasCustomVrm) {
+                VrmAvatarView(
+                    modelFile = customVrmFile,
+                    modelVersion = settings.vrmVersion,
+                    emotion = currentEmotion,
+                    voicePhase = voicePhase,
+                    mouthAmplitude = speechAmp,
+                    size = avatarSize,
+                    onDoubleTap = onAvatarDoubleTap
+                )
+            } else {
+                VaaniAvatar3D(
+                    emotion = currentEmotion,
+                    voicePhase = voicePhase,
+                    mouthAmplitude = speechAmp,
+                    listeningRms = rmsLevel,
+                    size = avatarSize,
+                    onTap = onAvatarTap,
+                    onDoubleTap = onAvatarDoubleTap
+                )
+            }
 
             AnimatedVisibility(visible = !imeOpen, enter = fadeIn(), exit = fadeOut()) {
                 val moodColor = when (if (voicePhase == VoicePhase.LISTENING) AvatarEmotion.LISTENING else currentEmotion) {

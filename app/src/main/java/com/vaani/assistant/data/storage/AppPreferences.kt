@@ -3,11 +3,13 @@ package com.vaani.assistant.data.storage
 import android.content.Context
 import android.content.SharedPreferences
 import com.vaani.assistant.data.model.AiProvider
+import com.vaani.assistant.data.model.AvatarMode
 import com.vaani.assistant.data.model.GeminiVoice
 import com.vaani.assistant.data.model.VoiceEngine
 import com.vaani.assistant.data.model.VoiceLanguage
+import java.io.File
 
-class AppPreferences(context: Context) {
+class AppPreferences(private val context: Context) {
 
     private val prefs: SharedPreferences =
         context.getSharedPreferences("vaani_prefs", Context.MODE_PRIVATE)
@@ -99,6 +101,27 @@ class AppPreferences(context: Context) {
         get() = prefs.getString(KEY_ASSISTANT_NAME, "Vaani")?.trim().takeUnless { it.isNullOrEmpty() } ?: "Vaani"
         set(value) = prefs.edit().putString(KEY_ASSISTANT_NAME, value.trim()).apply()
 
+    // 3D VRM / Anime Avatar Mode
+    var avatarMode: AvatarMode
+        get() {
+            val raw = prefs.getString(KEY_AVATAR_MODE, AvatarMode.ANIME_2D.name)
+            return AvatarMode.entries.firstOrNull { it.name == raw } ?: AvatarMode.ANIME_2D
+        }
+        set(value) = prefs.edit().putString(KEY_AVATAR_MODE, value.name).apply()
+
+    var vrmModelName: String
+        get() = prefs.getString(KEY_VRM_NAME, "")?.trim() ?: ""
+        set(value) = prefs.edit().putString(KEY_VRM_NAME, value.trim()).apply()
+
+    val avatarsDir: File
+        get() = File(context.filesDir, "avatars").apply { if (!exists()) mkdirs() }
+
+    val customVrmFile: File
+        get() = File(avatarsDir, "custom_avatar.vrm")
+
+    val hasCustomVrm: Boolean
+        get() = customVrmFile.exists() && customVrmFile.length() > 1024L
+
     companion object {
         private const val KEY_PROVIDER = "active_provider"
         private const val KEY_VOICE_ENGINE = "voice_engine"
@@ -112,6 +135,8 @@ class AppPreferences(context: Context) {
         private const val KEY_BUBBLE_ENABLED = "bubble_enabled"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_ASSISTANT_NAME = "assistant_name"
+        private const val KEY_AVATAR_MODE = "avatar_mode"
+        private const val KEY_VRM_NAME = "vrm_model_name"
         // Default warm friendly ElevenLabs premade voice (user can swap anytime)
         const val DEFAULT_ELEVENLABS_VOICE = "cgSgspJ2msm6clMCkdW9"
     }

@@ -2,3 +2,6 @@
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -keepattributes Signature, InnerClasses, EnclosingMethod
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

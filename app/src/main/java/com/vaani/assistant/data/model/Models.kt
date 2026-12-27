@@ -38,6 +38,11 @@ enum class VoiceEngine(val displayName: String, val subtitle: String) {
     ANDROID_TTS("Offline Voice", "Fast on-device fallback")
 }
 
+enum class AvatarMode(val label: String) {
+    ANIME_2D("Anime Girl"),
+    VRM_3D("3D VRM / GLB")
+}
+
 enum class GeminiVoice(val apiName: String, val label: String) {
     LEDA("Leda", "Leda (Youthful & Cute)"),
     AOEDE("Aoede", "Aoede (Warm & Breezy)"),

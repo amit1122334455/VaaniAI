@@ -55,6 +55,7 @@ import androidx.core.content.ContextCompat
 import com.vaani.assistant.accessibility.VaaniAccessibilityService
 import com.vaani.assistant.data.model.AiProvider
 import com.vaani.assistant.data.model.AvatarEmotion
+import com.vaani.assistant.data.model.AvatarMode
 import com.vaani.assistant.data.model.ElevenVoicePreset
 import com.vaani.assistant.data.model.GeminiVoice
 import com.vaani.assistant.data.model.VoiceEngine
@@ -63,7 +64,9 @@ import com.vaani.assistant.data.model.VoicePhase
 import com.vaani.assistant.notifications.VaaniNotificationService
 import com.vaani.assistant.ui.SettingsUiState
 import com.vaani.assistant.ui.components.VaaniAvatar3D
+import com.vaani.assistant.ui.components.VrmAvatarView
 import com.vaani.assistant.ui.theme.VaaniColors
+import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -89,7 +92,11 @@ fun StudioScreen(
     onBubbleToggle: (Boolean) -> Unit,
     onRequestRuntimePermissions: (Array<String>) -> Unit,
     onUserNameChange: (String) -> Unit,
-    onAssistantNameChange: (String) -> Unit
+    onAssistantNameChange: (String) -> Unit,
+    customVrmFile: File? = null,
+    onSelectAvatarMode: (AvatarMode) -> Unit = {},
+    onPickVrmFile: () -> Unit = {},
+    onClearVrmFile: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var showKey by remember { mutableStateOf(false) }
@@ -129,15 +136,27 @@ fun StudioScreen(
                     .padding(14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                VaaniAvatar3D(
-                    emotion = previewEmotion,
-                    voicePhase = previewVoicePhase,
-                    mouthAmplitude = previewMouthAmp,
-                    listeningRms = 0f,
-                    size = 148.dp,
-                    onTap = { onTestMood(AvatarEmotion.LAUGH) },
-                    onDoubleTap = { onTestMood(AvatarEmotion.SHY) }
-                )
+                if (state.avatarMode == AvatarMode.VRM_3D && state.hasCustomVrm && customVrmFile != null) {
+                    VrmAvatarView(
+                        modelFile = customVrmFile,
+                        modelVersion = state.vrmVersion,
+                        emotion = previewEmotion,
+                        voicePhase = previewVoicePhase,
+                        mouthAmplitude = previewMouthAmp,
+                        size = 188.dp,
+                        onDoubleTap = { onTestMood(AvatarEmotion.SHY) }
+                    )
+                } else {
+                    VaaniAvatar3D(
+                        emotion = previewEmotion,
+                        voicePhase = previewVoicePhase,
+                        mouthAmplitude = previewMouthAmp,
+                        listeningRms = 0f,
+                        size = 148.dp,
+                        onTap = { onTestMood(AvatarEmotion.LAUGH) },
+                        onDoubleTap = { onTestMood(AvatarEmotion.SHY) }
+                    )
+                }
                 Text("Preview Voice & Mood", style = MaterialTheme.typography.labelMedium, color = VaaniColors.Taupe)
                 if (!voiceStatus.isNullOrBlank()) {
                     Spacer(Modifier.height(4.dp))
@@ -177,6 +196,88 @@ fun StudioScreen(
                     }
                 }
             }
+        }
+
+        // ─── Avatar Mode & True 3D VRM Import ───────────────────────────
+        item {
+            SectionLabel("COMPANION AVATAR (2D ANIME / TRUE 3D)")
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AvatarMode.entries.forEach { mode ->
+                    val selected = mode == state.avatarMode
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) VaaniColors.Bone else VaaniColors.SurfaceElevated)
+                            .border(1.dp, if (selected) VaaniColors.Bone else VaaniColors.Border, RoundedCornerShape(10.dp))
+                            .clickable {
+                                if (mode == AvatarMode.VRM_3D && !state.hasCustomVrm) {
+                                    onPickVrmFile()
+                                } else {
+                                    onSelectAvatarMode(mode)
+                                }
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            mode.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (selected) VaaniColors.Background else VaaniColors.Taupe
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(VaaniColors.Surface)
+                        .border(1.dp, VaaniColors.Border, RoundedCornerShape(12.dp))
+                        .clickable(onClick = onPickVrmFile)
+                        .padding(vertical = 11.dp, horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        if (state.hasCustomVrm) "Change 3D Model (.vrm/.glb)" else "Import 3D Model (.vrm / .glb)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = VaaniColors.Bone
+                    )
+                }
+                if (state.hasCustomVrm) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(VaaniColors.DustyRedSoft)
+                            .border(1.dp, VaaniColors.DustyRed.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .clickable(onClick = onClearVrmFile)
+                            .padding(vertical = 11.dp, horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Reset", style = MaterialTheme.typography.labelMedium, color = VaaniColors.DustyRed)
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                if (state.hasCustomVrm) {
+                    "Loaded: ${state.vrmModelName} • Drag to rotate 360°, pinch to zoom!"
+                } else {
+                    "Free cute 3D anime girls: VRoid Studio (free app) ya hub.vroid.com se .vrm download karke yahan import karo!"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = if (state.hasCustomVrm) VaaniColors.Sage else VaaniColors.Muted
+            )
         }
 
         // ─── AI Provider ────────────────────────────────────────────────
