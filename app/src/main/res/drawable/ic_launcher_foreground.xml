@@ -3,74 +3,88 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Symmetrical Soundwave Halo Orb — Bhumika AI Studio Mark -->
+    <!-- Bhumika AI Liquid Studio Soundwave Orb -->
 
-    <!-- Outer delicate acoustic halo ring -->
+    <!-- Soft outer acoustic halo ring -->
     <path
-        android:strokeColor="#F4F2EE"
-        android:strokeAlpha="0.24"
-        android:strokeWidth="1.25"
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.18"
+        android:strokeWidth="1.2"
         android:pathData="M54,24a30,30 0 1,0 0,60a30,30 0 1,0 0,-60z" />
 
-    <!-- Left & right symmetrical soundwave arcs (outer) -->
+    <!-- Tilted luminous orbital sweep -->
+    <path
+        android:strokeColor="#FF9E8A"
+        android:strokeAlpha="0.58"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M24,62 C32,76 76,74 84,46" />
+
+    <!-- Symmetrical outer soundwave arcs -->
     <path
         android:strokeColor="#F4F2EE"
-        android:strokeAlpha="0.72"
-        android:strokeWidth="2.4"
+        android:strokeAlpha="0.78"
+        android:strokeWidth="2.3"
         android:strokeLineCap="round"
         android:pathData="M29,43 C24.5,49.5 24.5,58.5 29,65" />
     <path
         android:strokeColor="#F4F2EE"
-        android:strokeAlpha="0.72"
-        android:strokeWidth="2.4"
+        android:strokeAlpha="0.78"
+        android:strokeWidth="2.3"
         android:strokeLineCap="round"
         android:pathData="M79,43 C83.5,49.5 83.5,58.5 79,65" />
 
-    <!-- Left & right symmetrical soundwave arcs (inner coral/rose accent) -->
+    <!-- Symmetrical inner coral soundwave arcs -->
     <path
-        android:strokeColor="#F0715F"
-        android:strokeAlpha="0.92"
-        android:strokeWidth="2.6"
+        android:strokeColor="#F26F5C"
+        android:strokeWidth="2.5"
         android:strokeLineCap="round"
-        android:pathData="M35.5,38 C30,47 30,61 35.5,70" />
+        android:pathData="M34.5,38.5 C29.5,47.5 29.5,60.5 34.5,69.5" />
     <path
-        android:strokeColor="#F0715F"
-        android:strokeAlpha="0.92"
-        android:strokeWidth="2.6"
+        android:strokeColor="#F26F5C"
+        android:strokeWidth="2.5"
         android:strokeLineCap="round"
-        android:pathData="M72.5,38 C78,47 78,61 72.5,70" />
+        android:pathData="M73.5,38.5 C78.5,47.5 78.5,60.5 73.5,69.5" />
 
-    <!-- Soft warm inner bloom halo -->
+    <!-- Warm glowing aura beneath core sphere -->
     <path
-        android:fillColor="#F0715F"
-        android:fillAlpha="0.30"
-        android:pathData="M54,36a18,18 0 1,0 0,36a18,18 0 1,0 0,-36z" />
+        android:fillColor="#F06A56"
+        android:fillAlpha="0.28"
+        android:pathData="M54,34a20,20 0 1,0 0,40a20,20 0 1,0 0,-40z" />
 
-    <!-- Luminous studio pearl orb ring -->
+    <!-- Outer pearl-glass ring shell -->
     <path
-        android:fillColor="#F7F5F2"
-        android:pathData="M54,40a14,14 0 1,0 0,28a14,14 0 1,0 0,-28z" />
+        android:fillColor="#F8F7F4"
+        android:pathData="M54,38.5a15.5,15.5 0 1,0 0,31a15.5,15.5 0 1,0 0,-31z" />
 
-    <!-- Warm coral inner iris / studio core -->
+    <!-- Deep coral-crimson studio iris -->
     <path
-        android:fillColor="#E05A47"
-        android:pathData="M54,45.5a8.5,8.5 0 1,0 0,17a8.5,8.5 0 1,0 0,-17z" />
+        android:fillColor="#E35644"
+        android:pathData="M54,42a12,12 0 1,0 0,24a12,12 0 1,0 0,-24z" />
 
-    <!-- Symmetrical crisp white studio voice bar waveform inside the orb -->
+    <!-- Subtle warm inner highlight core -->
+    <path
+        android:fillColor="#FF8872"
+        android:fillAlpha="0.55"
+        android:pathData="M51,45.5a6.5,6.5 0 1,0 0,13a6.5,6.5 0 1,0 0,-13z" />
+
+    <!-- Crisp 5-bar symmetrical AI acoustic waveform -->
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="2.0"
+        android:strokeWidth="1.9"
         android:strokeLineCap="round"
-        android:pathData="M50,51 L50,57 M54,48.5 L54,59.5 M58,51 L58,57" />
+        android:pathData="M47,52.2 L47,55.8 M50.5,49.8 L50.5,58.2 M54,47.2 L54,60.8 M57.5,49.8 L57.5,58.2 M61,52.2 L61,55.8" />
 
-    <!-- Subtle glass specular highlight dot (top-left of pearl orb) -->
+    <!-- Liquid-glass specular crescent highlight (top-left) -->
     <path
-        android:fillColor="#FFFFFF"
-        android:fillAlpha="0.95"
-        android:pathData="M47,44.5a2.1,2.1 0 1,0 0,4.2a2.1,2.1 0 1,0 0,-4.2z" />
+        android:strokeColor="#FFFFFF"
+        android:strokeAlpha="0.88"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M43.5,44.5 C46,41.5 50,40 53.5,40" />
 
-    <!-- Tiny orbiting studio accent spark (top-right) -->
+    <!-- Tiny pearl orbit spark -->
     <path
-        android:fillColor="#FFD0C6"
-        android:pathData="M67.5,33.5a2.2,2.2 0 1,0 0,4.4a2.2,2.2 0 1,0 0,-4.4z" />
+        android:fillColor="#FFE2DA"
+        android:pathData="M69.5,33a2.3,2.3 0 1,0 0,4.6a2.3,2.3 0 1,0 0,-4.6z" />
 </vector>

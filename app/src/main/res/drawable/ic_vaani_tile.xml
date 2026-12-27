@@ -3,24 +3,24 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Soundwave Halo Orb QS Tile Icon -->
+    <!-- Liquid Studio 5-bar Soundwave Orb QS Tile Icon -->
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.7"
+        android:strokeWidth="1.5"
         android:strokeLineCap="round"
-        android:pathData="M5.5,8.2 C3.8,10.5 3.8,13.5 5.5,15.8" />
+        android:pathData="M5,8.2 C3.4,10.5 3.4,13.5 5,15.8" />
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.7"
+        android:strokeWidth="1.5"
         android:strokeLineCap="round"
-        android:pathData="M18.5,8.2 C20.2,10.5 20.2,13.5 18.5,15.8" />
+        android:pathData="M19,8.2 C20.6,10.5 20.6,13.5 19,15.8" />
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.6"
-        android:pathData="M12,6.5a5.5,5.5 0 1,0 0,11a5.5,5.5 0 1,0 0,-11z" />
+        android:strokeWidth="1.5"
+        android:pathData="M12,6.2a5.8,5.8 0 1,0 0,11.6a5.8,5.8 0 1,0 0,-11.6z" />
     <path
         android:strokeColor="#FFFFFF"
-        android:strokeWidth="1.6"
+        android:strokeWidth="1.4"
         android:strokeLineCap="round"
-        android:pathData="M10.2,10.6 L10.2,13.4 M12,9.2 L12,14.8 M13.8,10.6 L13.8,13.4" />
+        android:pathData="M9.6,11.1 L9.6,12.9 M12,8.9 L12,15.1 M14.4,11.1 L14.4,12.9" />
 </vector>

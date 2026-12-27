@@ -1,5 +1,6 @@
 package com.vaani.assistant.overlay
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.app.Service
@@ -7,17 +8,26 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.drawable.GradientDrawable
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.SweepGradient
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.ImageView
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.LinearInterpolator
+import android.view.animation.OvershootInterpolator
 import androidx.core.app.NotificationCompat
 import com.vaani.assistant.R
 import com.vaani.assistant.VaaniApp
@@ -36,19 +46,27 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import kotlin.math.abs
+import kotlin.math.sin
+
+private enum class OrbState { IDLE, LISTENING, THINKING, ACTING, SPEAKING }
 
 /**
- * Floating Live Screen Agent Bubble (v5.0).
- *   • Single tap: listens & executes tasks LIVE on top of ANY app (zero app switch!)
- *     with glowing edge frame, tap ripples, swipe trails, mini-HUD & Sarvam Hindi voice.
- *   • Long press: opens full Bhumika Studio app.
- *   • Drag: snaps cleanly to left/right edge.
+ * Floating Liquid-Glass Orb Live Screen Agent (v7.5).
+ *   • Animated 5-bar waveform, breathing glow aura, spinning arc while thinking/acting
+ *   • Spring edge-snap physics, tap squash-and-stretch, idle auto-dim (78% alpha)
+ *   • Single tap: live on-top voice agent over ANY app (Dynamic Island pill + ripples)
+ *   • Long press: opens full Bhumika Studio app
  */
 class FloatingBubbleService : Service() {
 
     private var windowManager: WindowManager? = null
-    private var bubbleView: View? = null
-    private var bubbleBg: GradientDrawable? = null
+    private var bubbleView: LiquidOrbView? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
+    private var snapAnimator: ValueAnimator? = null
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val idleDimRunnable = Runnable {
+        bubbleView?.animate()?.alpha(0.76f)?.setDuration(360L)?.start()
+    }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var activeTaskJob: Job? = null
@@ -89,7 +107,7 @@ class FloatingBubbleService : Service() {
                 if (liveLoopActive && isSilence && silenceMisses < 1) {
                     silenceMisses++
                     scope.launch {
-                        delay(300L)
+                        delay(260L)
                         if (liveLoopActive) {
                             vm.startListening(app.preferences.voiceLanguage.code)
                         }
@@ -100,7 +118,7 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        // Mirror live speech transcript straight into the floating mini-HUD
+        // Mirror live partial transcript into the slim Dynamic Island pill
         scope.launch {
             voiceManager?.partialText?.collect { partial ->
                 if (voiceManager?.isListening?.value == true && partial.isNotBlank()) {
@@ -115,20 +133,29 @@ class FloatingBubbleService : Service() {
             }
         }
 
+        // React smoothly to live voice RMS amplitude inside the Liquid Orb waveform!
+        scope.launch {
+            voiceManager?.rmsLevel?.collect { rms ->
+                bubbleView?.setAudioLevel(rms)
+            }
+        }
+
         // Continuous hands-free loop: reopen mic smoothly after Bhumika finishes talking
         scope.launch {
             voiceManager?.isSpeaking?.collect { speaking ->
-                if (!speaking && awaitingAutoListen) {
+                if (speaking) {
+                    setOrbState(OrbState.SPEAKING)
+                } else if (awaitingAutoListen) {
                     awaitingAutoListen = false
                     if (liveLoopActive && app.preferences.continuousVoiceMode && pendingConfirm == null) {
-                        delay(380L)
+                        delay(360L)
                         if (liveLoopActive && activeTaskJob?.isActive != true) {
                             startLiveListening()
                         }
                     } else if (pendingConfirm == null) {
                         LiveAgentOverlayController.setGlowActive(this@FloatingBubbleService, false)
                         LiveAgentOverlayController.hideHud(this@FloatingBubbleService)
-                        updateBubbleAccent(false)
+                        setOrbState(OrbState.IDLE)
                     }
                 }
             }
@@ -151,6 +178,23 @@ class FloatingBubbleService : Service() {
         return START_STICKY
     }
 
+    private fun wakeBubble() {
+        uiHandler.removeCallbacks(idleDimRunnable)
+        bubbleView?.animate()?.alpha(1f)?.setDuration(140L)?.start()
+    }
+
+    private fun scheduleIdleDim() {
+        uiHandler.removeCallbacks(idleDimRunnable)
+        if (!liveLoopActive && activeTaskJob?.isActive != true) {
+            uiHandler.postDelayed(idleDimRunnable, 3800L)
+        }
+    }
+
+    private fun setOrbState(state: OrbState) {
+        bubbleView?.setState(state)
+        if (state == OrbState.IDLE) scheduleIdleDim() else wakeBubble()
+    }
+
     private fun startLiveListening() {
         val app = application as VaaniApp
         activeTaskJob?.cancel()
@@ -158,7 +202,7 @@ class FloatingBubbleService : Service() {
         liveLoopActive = true
         silenceMisses = 0
         awaitingAutoListen = false
-        updateBubbleAccent(true)
+        setOrbState(OrbState.LISTENING)
         LiveAgentOverlayController.setGlowActive(this, true)
         LiveAgentOverlayController.showHud(
             context = this,
@@ -190,12 +234,12 @@ class FloatingBubbleService : Service() {
 
         activeTaskJob?.cancel()
         activeTaskJob = scope.launch {
+            setOrbState(OrbState.THINKING)
             LiveAgentOverlayController.setGlowActive(this@FloatingBubbleService, true)
             LiveAgentOverlayController.showHud(
                 context = this@FloatingBubbleService,
                 mode = HudMode.THINKING,
                 title = "Thinking…",
-                subtitle = "\"$clean\"",
                 onStop = { stopLiveSession(silent = true) }
             )
 
@@ -204,6 +248,7 @@ class FloatingBubbleService : Service() {
                 history = history,
                 quietMode = true,
                 onStepUpdate = { step ->
+                    setOrbState(OrbState.ACTING)
                     LiveAgentOverlayController.showHud(
                         context = this@FloatingBubbleService,
                         mode = HudMode.ACTING,
@@ -226,11 +271,11 @@ class FloatingBubbleService : Service() {
             if (response.pendingConfirmation != null) {
                 val pending = response.pendingConfirmation
                 pendingConfirm = pending
+                setOrbState(OrbState.THINKING)
                 LiveAgentOverlayController.showHud(
                     context = this@FloatingBubbleService,
                     mode = HudMode.CONFIRM,
                     title = pending.title,
-                    subtitle = pending.description,
                     onConfirm = { confirmPendingLive(pending) },
                     onCancel = { cancelPendingLive() }
                 )
@@ -246,13 +291,12 @@ class FloatingBubbleService : Service() {
                     context = this@FloatingBubbleService,
                     mode = HudMode.DONE,
                     title = "Done ✓",
-                    autoHideMs = 1100L
+                    autoHideMs = 1050L
                 )
                 LiveAgentOverlayController.setGlowActive(this@FloatingBubbleService, false)
-                updateBubbleAccent(false)
-                // Reopen listening smoothly in continuous mode without verbose speech recaps!
+                setOrbState(OrbState.IDLE)
                 if (liveLoopActive && app.preferences.continuousVoiceMode && pendingConfirm == null) {
-                    delay(450L)
+                    delay(420L)
                     if (liveLoopActive && activeTaskJob?.isActive != true) {
                         startLiveListening()
                     }
@@ -264,16 +308,17 @@ class FloatingBubbleService : Service() {
                 context = this@FloatingBubbleService,
                 mode = if (response.isError) HudMode.ERROR else HudMode.SPEAKING,
                 title = if (response.isError) "Error" else response.reply.take(28),
-                autoHideMs = if (!app.preferences.autoSpeak) 2600L else 0L,
+                autoHideMs = if (!app.preferences.autoSpeak) 2400L else 0L,
                 onStop = { stopLiveSession(silent = true) }
             )
 
             if (app.preferences.autoSpeak && response.reply.isNotBlank()) {
                 awaitingAutoListen = true
+                setOrbState(OrbState.SPEAKING)
                 voiceManager?.speak(response.reply, app.preferences.voiceLanguage.code, response.emotion)
             } else {
                 LiveAgentOverlayController.setGlowActive(this@FloatingBubbleService, false)
-                updateBubbleAccent(false)
+                setOrbState(OrbState.IDLE)
             }
         }
     }
@@ -282,11 +327,11 @@ class FloatingBubbleService : Service() {
         val app = application as VaaniApp
         pendingConfirm = null
         activeTaskJob = scope.launch {
+            setOrbState(OrbState.ACTING)
             LiveAgentOverlayController.showHud(
                 context = this@FloatingBubbleService,
                 mode = HudMode.ACTING,
                 title = "Executing…",
-                subtitle = pending.title,
                 onStop = { stopLiveSession(silent = true) }
             )
             val args = runCatching { JSONObject(pending.argumentsJson) }.getOrDefault(JSONObject())
@@ -295,15 +340,11 @@ class FloatingBubbleService : Service() {
                 context = this@FloatingBubbleService,
                 mode = if (res.ok) HudMode.DONE else HudMode.ERROR,
                 title = if (res.ok) "Done ✓" else "Failed",
-                subtitle = res.message,
-                autoHideMs = 2800L
+                subtitle = if (res.ok) "" else res.message,
+                autoHideMs = 1800L
             )
-            if (app.preferences.autoSpeak) {
-                voiceManager?.speak(res.message, app.preferences.voiceLanguage.code)
-            }
-            delay(1800L)
             LiveAgentOverlayController.setGlowActive(this@FloatingBubbleService, false)
-            updateBubbleAccent(false)
+            setOrbState(OrbState.IDLE)
         }
     }
 
@@ -313,11 +354,10 @@ class FloatingBubbleService : Service() {
             context = this,
             mode = HudMode.DONE,
             title = "Cancelled",
-            subtitle = "Action rok diya.",
-            autoHideMs = 1500L
+            autoHideMs = 1200L
         )
         LiveAgentOverlayController.setGlowActive(this, false)
-        updateBubbleAccent(false)
+        setOrbState(OrbState.IDLE)
     }
 
     private fun stopLiveSession(silent: Boolean, message: String? = null) {
@@ -329,25 +369,17 @@ class FloatingBubbleService : Service() {
         voiceManager?.stopListening()
         voiceManager?.stopSpeaking()
         LiveAgentOverlayController.setGlowActive(this, false)
-        updateBubbleAccent(false)
+        setOrbState(OrbState.IDLE)
         if (!silent && !message.isNullOrBlank()) {
             LiveAgentOverlayController.showHud(
                 context = this,
                 mode = HudMode.ERROR,
-                title = "Voice paused",
-                subtitle = message,
-                autoHideMs = 2600L
+                title = message.take(28),
+                autoHideMs = 2200L
             )
         } else {
             LiveAgentOverlayController.hideHud(this)
         }
-    }
-
-    private fun updateBubbleAccent(active: Boolean) {
-        bubbleBg?.setStroke(
-            (if (active) 2.5f else 1.5f * resources.displayMetrics.density).toInt().coerceAtLeast(2),
-            Color.parseColor(if (active) "#1F9D5C" else "#E05A47")
-        )
     }
 
     private fun startForegroundNotification() {
@@ -365,8 +397,8 @@ class FloatingBubbleService : Service() {
         )
         val notification = NotificationCompat.Builder(this, VaaniApp.CHANNEL_BUBBLE)
             .setSmallIcon(R.drawable.ic_vaani_tile)
-            .setContentTitle("Bhumika Live Agent active")
-            .setContentText("Tap floating orb over any app to speak & control live")
+            .setContentTitle("Bhumika Live Orb active")
+            .setContentText("Tap orb for live hands-free control • Long-press for Studio")
             .setContentIntent(openIntent)
             .addAction(0, "Stop", stopIntent)
             .setOngoing(true)
@@ -377,23 +409,9 @@ class FloatingBubbleService : Service() {
     @SuppressLint("ClickableViewAccessibility")
     private fun showBubble() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val sizePx = (54 * resources.displayMetrics.density).toInt()
-        val padPx = (13 * resources.displayMetrics.density).toInt()
-
-        val bg = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.parseColor("#EB12151C"))
-            setStroke((1.5f * resources.displayMetrics.density).toInt().coerceAtLeast(2), Color.parseColor("#E05A47"))
-        }
-        bubbleBg = bg
-
-        val view = ImageView(this).apply {
-            background = bg
-            setImageResource(R.drawable.ic_vaani_tile)
-            setPadding(padPx, padPx, padPx, padPx)
-            elevation = 14f
-            contentDescription = "Bhumika Live Agent"
-        }
+        val d = resources.displayMetrics.density
+        val sizePx = (62 * d).toInt()
+        val view = LiquidOrbView(this)
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -411,7 +429,7 @@ class FloatingBubbleService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = resources.displayMetrics.widthPixels - sizePx - 20
+            x = resources.displayMetrics.widthPixels - sizePx - (6 * d).toInt()
             y = resources.displayMetrics.heightPixels / 3
         }
 
@@ -425,6 +443,9 @@ class FloatingBubbleService : Service() {
         view.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    snapAnimator?.cancel()
+                    wakeBubble()
+                    view.animate().scaleX(0.90f).scaleY(0.90f).setDuration(90L).start()
                     startX = params.x
                     startY = params.y
                     touchX = event.rawX
@@ -436,23 +457,24 @@ class FloatingBubbleService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
-                    if (abs(dx) > 12 || abs(dy) > 12) moved = true
+                    if (abs(dx) > 10 || abs(dy) > 10) moved = true
                     params.x = startX + dx
                     params.y = startY + dy
-                    windowManager?.updateViewLayout(view, params)
+                    runCatching { windowManager?.updateViewLayout(view, params) }
                     true
                 }
-                MotionEvent.ACTION_UP -> {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    view.animate().scaleX(1f).scaleY(1f)
+                        .setInterpolator(OvershootInterpolator(1.2f))
+                        .setDuration(180L).start()
                     val elapsed = System.currentTimeMillis() - downTime
-                    if (!moved) {
-                        if (elapsed >= 550L) {
-                            // Long press opens full Bhumika Studio app
+                    if (!moved && event.action == MotionEvent.ACTION_UP) {
+                        if (elapsed >= 520L) {
                             startActivity(
                                 Intent(this, MainActivity::class.java)
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                             )
                         } else {
-                            // Single tap toggles Live Screen Agent RIGHT ON TOP of current app!
                             if (liveLoopActive || activeTaskJob?.isActive == true) {
                                 stopLiveSession(silent = true)
                             } else {
@@ -460,10 +482,22 @@ class FloatingBubbleService : Service() {
                             }
                         }
                     } else {
+                        // Smooth spring snap to closest edge!
                         val screenW = resources.displayMetrics.widthPixels
-                        params.x = if (params.x + sizePx / 2 < screenW / 2) 16 else screenW - sizePx - 16
-                        windowManager?.updateViewLayout(view, params)
+                        val margin = (6 * d).toInt()
+                        val targetX = if (params.x + sizePx / 2 < screenW / 2) margin else screenW - sizePx - margin
+                        val fromX = params.x
+                        snapAnimator = ValueAnimator.ofInt(fromX, targetX).apply {
+                            duration = 280L
+                            interpolator = DecelerateInterpolator(2.0f)
+                            addUpdateListener { anim ->
+                                params.x = anim.animatedValue as Int
+                                runCatching { windowManager?.updateViewLayout(view, params) }
+                            }
+                            start()
+                        }
                     }
+                    scheduleIdleDim()
                     true
                 }
                 else -> false
@@ -471,21 +505,182 @@ class FloatingBubbleService : Service() {
         }
 
         bubbleView = view
+        bubbleParams = params
         runCatching { windowManager?.addView(view, params) }
+        view.startLoop()
+        scheduleIdleDim()
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        uiHandler.removeCallbacks(idleDimRunnable)
+        snapAnimator?.cancel()
         runCatching { unregisterReceiver(screenOffReceiver) }
         stopLiveSession(silent = true)
         LiveAgentOverlayController.hideAll(this)
         voiceManager?.release()
         scope.cancel()
         bubbleView?.let { v ->
+            v.stopLoop()
             runCatching { windowManager?.removeView(v) }
         }
         bubbleView = null
         (application as? VaaniApp)?.preferences?.bubbleEnabled = false
+    }
+
+    // ─── Custom GPU-Animated Liquid Glass Soundwave Orb View ────────────
+
+    private class LiquidOrbView(context: Context) : View(context) {
+        private val d = context.resources.displayMetrics.density
+        private var phase = 0f
+        private var audioLevel = 0.12f
+        private var state: OrbState = OrbState.IDLE
+        private var animator: ValueAnimator? = null
+
+        private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val shellPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val specPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            color = Color.argb(215, 255, 255, 255)
+        }
+        private val arcRect = RectF()
+
+        fun startLoop() {
+            animator?.cancel()
+            animator = ValueAnimator.ofFloat(0f, (Math.PI * 2.0).toFloat()).apply {
+                duration = 2800L
+                repeatCount = ValueAnimator.INFINITE
+                interpolator = LinearInterpolator()
+                addUpdateListener {
+                    phase = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+        fun stopLoop() {
+            animator?.cancel()
+            animator = null
+        }
+
+        fun setState(newState: OrbState) {
+            state = newState
+            invalidate()
+        }
+
+        fun setAudioLevel(rms: Float) {
+            audioLevel = 0.14f + rms.coerceIn(0f, 1f) * 0.86f
+        }
+
+        private fun accentForState(): Int = when (state) {
+            OrbState.IDLE -> Color.parseColor("#E35644")
+            OrbState.LISTENING -> Color.parseColor("#F05D4B")
+            OrbState.THINKING -> Color.parseColor("#EBA134")
+            OrbState.ACTING -> Color.parseColor("#4B8BFF")
+            OrbState.SPEAKING -> Color.parseColor("#25B56A")
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val cx = width / 2f
+            val cy = height / 2f
+            val baseR = (width.coerceAtMost(height) / 2f) * 0.72f
+            val breath = sin(phase.toDouble()).toFloat() * 0.05f
+            val r = baseR * (1f + if (state == OrbState.IDLE) breath * 0.6f else breath * 1.15f)
+            val accent = accentForState()
+            val ar = Color.red(accent)
+            val ag = Color.green(accent)
+            val ab = Color.blue(accent)
+
+            // 1. Soft breathing ambient outer aura halo
+            val auraR = r * 1.38f
+            auraPaint.shader = RadialGradient(
+                cx, cy, auraR,
+                intArrayOf(
+                    Color.argb(if (state == OrbState.IDLE) 72 else 135, ar, ag, ab),
+                    Color.argb(0, ar, ag, ab)
+                ),
+                floatArrayOf(0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, auraR, auraPaint)
+
+            // 2. Dark obsidian outer glass shell
+            shellPaint.shader = RadialGradient(
+                cx - r * 0.25f, cy - r * 0.28f, r * 1.25f,
+                intArrayOf(Color.parseColor("#252B3B"), Color.parseColor("#0D1017")),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, r, shellPaint)
+
+            // 3. Spinning luminous halo arc when active (or refined static bezel when idle)
+            ringPaint.strokeWidth = 2.0f * d
+            arcRect.set(cx - r, cy - r, cx + r, cy + r)
+            if (state == OrbState.THINKING || state == OrbState.ACTING) {
+                ringPaint.shader = SweepGradient(
+                    cx, cy,
+                    intArrayOf(Color.argb(25, ar, ag, ab), accent, Color.argb(25, ar, ag, ab)),
+                    floatArrayOf(0f, 0.5f, 1f)
+                )
+                canvas.save()
+                canvas.rotate((phase * 180f / Math.PI.toFloat()) * 1.8f, cx, cy)
+                canvas.drawOval(arcRect, ringPaint)
+                canvas.restore()
+                ringPaint.shader = null
+            } else {
+                ringPaint.shader = null
+                ringPaint.color = Color.argb(if (state == OrbState.IDLE) 140 else 235, ar, ag, ab)
+                canvas.drawCircle(cx, cy, r - 0.8f * d, ringPaint)
+            }
+
+            // 4. Inner warm coral / state iris sphere
+            val coreR = r * 0.64f
+            corePaint.shader = RadialGradient(
+                cx - coreR * 0.28f, cy - coreR * 0.30f, coreR * 1.25f,
+                intArrayOf(
+                    Color.rgb((ar + 42).coerceAtMost(255), (ag + 42).coerceAtMost(255), (ab + 42).coerceAtMost(255)),
+                    accent
+                ),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, coreR, corePaint)
+
+            // 5. Animated 5-bar symmetrical AI acoustic waveform
+            barPaint.strokeWidth = 1.9f * d
+            val barSpacing = coreR * 0.32f
+            val baseHeights = floatArrayOf(0.28f, 0.52f, 0.72f, 0.52f, 0.28f)
+            val energy = when (state) {
+                OrbState.LISTENING -> audioLevel
+                OrbState.SPEAKING -> 0.55f + 0.45f * abs(sin(phase * 3.0)).toFloat()
+                OrbState.THINKING, OrbState.ACTING -> 0.42f + 0.28f * abs(sin(phase * 2.2)).toFloat()
+                OrbState.IDLE -> 0.30f
+            }
+            for (i in 0 until 5) {
+                val offsetIdx = i - 2
+                val bx = cx + offsetIdx * barSpacing
+                val wave = if (state == OrbState.IDLE) 1f else (0.65f + 0.50f * abs(sin(phase * 2.4 + i * 0.9f)).toFloat())
+                val halfH = coreR * baseHeights[i] * energy * wave * 0.92f
+                canvas.drawLine(bx, cy - halfH, bx, cy + halfH, barPaint)
+            }
+
+            // 6. Crisp liquid-glass specular crescent highlight
+            specPaint.strokeWidth = 1.4f * d
+            arcRect.set(cx - coreR * 0.80f, cy - coreR * 0.80f, cx + coreR * 0.80f, cy + coreR * 0.80f)
+            canvas.drawArc(arcRect, 212f, 52f, false, specPaint)
+        }
     }
 
     companion object {

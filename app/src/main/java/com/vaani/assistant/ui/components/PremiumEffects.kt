@@ -331,31 +331,31 @@ fun StudioBrandMark(
                 size = androidx.compose.ui.geometry.Size(r * 0.56f, arcH),
                 style = waveStroke
             )
-            // Pearl ring + coral core
-            drawCircle(color = Color(0xFFF7F5F2), radius = r * 0.40f, center = c)
-            drawCircle(color = accent, radius = r * 0.25f, center = c)
-            // Crisp center voice waveform bars
-            val barW = r * 0.075f
-            drawLine(
-                color = Color.White,
-                start = Offset(c.x - r * 0.12f, c.y - r * 0.08f),
-                end = Offset(c.x - r * 0.12f, c.y + r * 0.08f),
-                strokeWidth = barW,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = Color.White,
-                start = Offset(c.x, c.y - r * 0.15f),
-                end = Offset(c.x, c.y + r * 0.15f),
-                strokeWidth = barW,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = Color.White,
-                start = Offset(c.x + r * 0.12f, c.y - r * 0.08f),
-                end = Offset(c.x + r * 0.12f, c.y + r * 0.08f),
-                strokeWidth = barW,
-                cap = StrokeCap.Round
+            // Pearl ring + luminous coral studio core
+            drawCircle(color = Color(0xFFF8F7F4), radius = r * 0.44f, center = c)
+            drawCircle(color = accent, radius = r * 0.31f, center = c)
+            // Crisp 5-bar symmetrical AI acoustic waveform
+            val barW = r * 0.068f
+            val offsets = floatArrayOf(-0.20f, -0.10f, 0f, 0.10f, 0.20f)
+            val heights = floatArrayOf(0.06f, 0.12f, 0.18f, 0.12f, 0.06f)
+            for (idx in offsets.indices) {
+                drawLine(
+                    color = Color.White,
+                    start = Offset(c.x + r * offsets[idx], c.y - r * heights[idx]),
+                    end = Offset(c.x + r * offsets[idx], c.y + r * heights[idx]),
+                    strokeWidth = barW,
+                    cap = StrokeCap.Round
+                )
+            }
+            // Delicate liquid-glass top-left specular arc
+            drawArc(
+                color = Color.White.copy(alpha = 0.85f),
+                startAngle = 212f,
+                sweepAngle = 52f,
+                useCenter = false,
+                topLeft = Offset(c.x - r * 0.25f, c.y - r * 0.25f),
+                size = androidx.compose.ui.geometry.Size(r * 0.50f, r * 0.50f),
+                style = Stroke(width = r * 0.055f, cap = StrokeCap.Round)
             )
         }
     }
