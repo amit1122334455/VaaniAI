@@ -11,72 +11,122 @@ data class OfflineMatch(
 )
 
 /**
- * Supercharged instant (<40ms) local command router for Hindi / Hinglish / English.
- * Executes common phone & live screen actions immediately without burning API quota.
+ * Supercharged ZERO-API (<40ms) local command router for English / Hinglish / Devanagari Hindi.
+ * Handles screen control (scroll, swipe, like, tap, back, home, screenshot), app launching,
+ * YouTube/Google search, brightness, volume, flashlight, media, alarms, timers, maps & notes
+ * WITHOUT burning Gemini/Groq API quota (eliminates 429 errors on everyday commands!).
  */
 object OfflineCommandRouter {
 
-    private val fillerStart = Regex("^(?:hey|hi|ok|okay|sun|suno|zara|please|bhai|yaar|bhumika|bhumki|baby|jaan|भूमिका|हे|सुनो|जरा)\\s+", RegexOption.IGNORE_CASE)
-    private val fillerEnd = Regex("\\s+(?:zara|please|na|yaar|bhai|ji|karo na|kar do|kardo|kar de|dijiye|do|ज़रा|ना|प्लीज)$", RegexOption.IGNORE_CASE)
+    private val fillerStart = Regex(
+        "^(?:hey|hi|ok|okay|sun|suno|zara|please|bhai|yaar|bhumika|bhumki|baby|jaan|thoda|ek baar|aur|भूमिका|हे|सुनो|जरा|ज़रा|थोड़ा|और|एक बार)\\s+",
+        RegexOption.IGNORE_CASE
+    )
+    private val fillerEnd = Regex(
+        "\\s+(?:zara|please|na|yaar|bhai|ji|karo na|kar do|kardo|kar de|karo|dijiye|do|de|ज़रा|ना|प्लीज|करो|कर दो|दो)$",
+        RegexOption.IGNORE_CASE
+    )
 
     suspend fun tryHandle(rawInput: String, executor: PhoneToolExecutor): OfflineMatch? {
         var text = rawInput.trim()
         repeat(3) { text = text.replace(fillerStart, "").replace(fillerEnd, "").trim() }
         val low = text.lowercase()
-            .replace(Regex("[.,!?]+$"), "")
+            .replace(Regex("[.,!?।]+$"), "")
             .replace(Regex("\\s+"), " ")
             .trim()
         if (low.isEmpty()) return null
 
         val a11y = VaaniAccessibilityService.instance
 
-        // ─── Live Screen Gestures (Instant, Zero API!) ──────────────────
-        if (a11y != null) {
-            // Back / Home / Recents / Screenshot
-            when {
-                low in setOf("go back", "back", "back jao", "back karo", "peeche jao", "piche jao", "peeche", "piche", "वापस", "बैक") -> {
-                    val j = a11y.doGlobalAction("back")
-                    return OfflineMatch("Back.", listOf(ToolActionRecord("global_action", "Back", j.optBoolean("ok"), j.optString("message"))))
-                }
-                low in setOf("go home", "home", "home jao", "home screen", "bahar niklo", "होम") -> {
-                    val j = a11y.doGlobalAction("home")
-                    return OfflineMatch("Home.", listOf(ToolActionRecord("global_action", "Home", j.optBoolean("ok"), j.optString("message"))))
-                }
-                low.containsAny("recents", "recent apps", "recent kholo") -> {
-                    val j = a11y.doGlobalAction("recents")
-                    return OfflineMatch("Recents.", listOf(ToolActionRecord("global_action", "Recents", j.optBoolean("ok"), j.optString("message"))))
-                }
-                low.containsAny("screenshot", "screen shot", "स्क्रीनशॉट") -> {
-                    val j = a11y.doGlobalAction("screenshot")
-                    return OfflineMatch("Screenshot le liya.", listOf(ToolActionRecord("global_action", "Screenshot", j.optBoolean("ok"), j.optString("message"))))
-                }
-                // Like / Double tap post/reel
-                low in setOf("like", "like karo", "like kar", "post like", "post like karo", "reel like", "reel like karo", "double tap", "heart", "heart karo", "dil do", "pasand", "लाइक", "लाइक करो") ||
-                    (low.contains("like") && low.containsAny("post", "reel", "video", "photo", "isko", "ye") && low.split(" ").size <= 5) -> {
-                    val j = a11y.doubleTapAtPercent(50, 48)
-                    return OfflineMatch("Liked.", listOf(ToolActionRecord("double_tap_screen", "Like", j.optBoolean("ok"), j.optString("message"))))
-                }
-                // Next Reel / Scroll Down
-                low.containsAny("next reel", "agla reel", "reel badlo", "next video", "agla video", "next short", "scroll down", "neeche scroll", "niche scroll", "neeche karo", "niche karo", "swipe up", "नीचे करो", "अगला रील", "नेक्स्ट रील") ||
-                    low in setOf("next", "scroll", "down", "neeche", "niche", "aage") -> {
-                    val j = a11y.scrollScreen("down")
-                    return OfflineMatch("Done.", listOf(ToolActionRecord("scroll_screen", "Scroll Down", j.optBoolean("ok"), j.optString("message"))))
-                }
-                // Previous Reel / Scroll Up
-                low.containsAny("previous reel", "pichla reel", "pichhla reel", "scroll up", "upar scroll", "upar karo", "swipe down", "ऊपर करो") ||
-                    low in setOf("up", "upar", "scroll up") -> {
-                    val j = a11y.scrollScreen("up")
-                    return OfflineMatch("Done.", listOf(ToolActionRecord("scroll_screen", "Scroll Up", j.optBoolean("ok"), j.optString("message"))))
-                }
-                // Horizontal swipe
-                low.containsAny("swipe left", "left swipe", "baaye swipe") -> {
-                    val j = a11y.scrollScreen("left")
-                    return OfflineMatch("Done.", listOf(ToolActionRecord("scroll_screen", "Swipe Left", j.optBoolean("ok"), j.optString("message"))))
-                }
-                low.containsAny("swipe right", "right swipe", "daaye swipe") -> {
-                    val j = a11y.scrollScreen("right")
-                    return OfflineMatch("Done.", listOf(ToolActionRecord("scroll_screen", "Swipe Right", j.optBoolean("ok"), j.optString("message"))))
-                }
+        fun a11yOffResult(actionLabel: String): OfflineMatch = OfflineMatch(
+            reply = "Screen Control OFF hai — Studio → Access mein ON karo.",
+            actions = listOf(ToolActionRecord("accessibility_off", actionLabel, false, "Enable Screen Control in Studio → Access")),
+            speakReply = true
+        )
+
+        // ─── Live Screen Gestures (ZERO API! Always check even if a11y is off so we warn clearly!) ───
+        val wantsBack = low in setOf("go back", "back", "back jao", "back karo", "peeche jao", "piche jao", "peeche", "piche", "वापस", "वापस जाओ", "बैक", "पीछे", "पीछे जाओ")
+        val wantsHome = low in setOf("go home", "home", "home jao", "home screen", "bahar niklo", "होम", "होम स्क्रीन")
+        val wantsRecents = low.containsAny("recents", "recent apps", "recent kholo", "रीसेंट")
+        val wantsScreenshot = low.containsAny("screenshot", "screen shot", "स्क्रीनशॉट", "स्क्रीन शॉट")
+        val wantsLike = low in setOf(
+            "like", "like post", "post like", "reel like", "video like", "double tap",
+            "heart", "dil", "pasand", "लाइक", "डबल टैप", "हार्ट", "दिल"
+        ) || (low.containsAny("like", "लाइक") && low.containsAny("post", "reel", "video", "photo", "isko", "ye", "पोस्ट", "रील", "वीडियो", "फोटो", "इसको", "ये") && low.split(" ").size <= 5)
+
+        val wantsScrollDown = low.containsAny(
+            "scroll down", "scrol down", "swipe up", "next reel", "agla reel", "reel badlo",
+            "next video", "agla video", "next short", "neeche scroll", "niche scroll",
+            "neeche jao", "niche jao", "niche", "neeche", "स्क्रॉल डाउन", "स्क्रोल डाउन",
+            "स्क्रॉल", "स्क्रोल", "नीचे स्क्रॉल", "नीचे स्क्रोल", "नीचे जाओ", "नीचे",
+            "अगला रील", "नेक्स्ट रील", "अगला वीडियो", "स्वाइप अप"
+        ) || low in setOf("next", "scroll", "down", "aage", "अगला", "नेक्स्ट", "आगे", "डाउन")
+
+        val wantsScrollUp = low.containsAny(
+            "scroll up", "scrol up", "swipe down", "previous reel", "pichla reel", "pichhla reel",
+            "previous video", "upar scroll", "upar jao", "upar", "स्क्रॉल अप", "स्क्रोल अप",
+            "ऊपर स्क्रॉल", "ऊपर स्क्रोल", "ऊपर जाओ", "ऊपर", "पिछला रील", "पिछला वीडियो", "स्वाइप डाउन"
+        ) || low in setOf("up", "previous", "prev", "पिछला", "अप")
+
+        val wantsSwipeLeft = low.containsAny("swipe left", "left swipe", "baaye", "बाएं", "बाएँ", "लेफ्ट स्वाइप", "स्वाइप लेफ्ट")
+        val wantsSwipeRight = low.containsAny("swipe right", "right swipe", "daaye", "दाएं", "दाएँ", "राइट स्वाइप", "स्वाइप राइट")
+
+        // Note: check Scroll UP before Scroll DOWN because "स्क्रॉल अप" contains "स्क्रॉल"
+        if (wantsBack) {
+            if (a11y == null) return a11yOffResult("Back")
+            val j = a11y.doGlobalAction("back")
+            return OfflineMatch("Back.", listOf(ToolActionRecord("global_action", "Back", j.optBoolean("ok"), j.optString("message"))))
+        }
+        if (wantsHome) {
+            if (a11y == null) return a11yOffResult("Home")
+            val j = a11y.doGlobalAction("home")
+            return OfflineMatch("Home.", listOf(ToolActionRecord("global_action", "Home", j.optBoolean("ok"), j.optString("message"))))
+        }
+        if (wantsRecents) {
+            if (a11y == null) return a11yOffResult("Recents")
+            val j = a11y.doGlobalAction("recents")
+            return OfflineMatch("Recents.", listOf(ToolActionRecord("global_action", "Recents", j.optBoolean("ok"), j.optString("message"))))
+        }
+        if (wantsScreenshot) {
+            if (a11y == null) return a11yOffResult("Screenshot")
+            val j = a11y.doGlobalAction("screenshot")
+            return OfflineMatch("Screenshot.", listOf(ToolActionRecord("global_action", "Screenshot", j.optBoolean("ok"), j.optString("message"))))
+        }
+        if (wantsLike) {
+            if (a11y == null) return a11yOffResult("Like")
+            val j = a11y.doubleTapAtPercent(50, 48)
+            return OfflineMatch("Liked.", listOf(ToolActionRecord("double_tap_screen", "Like", j.optBoolean("ok"), j.optString("message"))))
+        }
+        if (wantsScrollUp) {
+            if (a11y == null) return a11yOffResult("Scroll Up")
+            val j = a11y.scrollScreen("up")
+            return OfflineMatch("Done.", listOf(ToolActionRecord("scroll_screen", "Scroll Up", j.optBoolean("ok"), j.optString("message"))))
+        }
+        if (wantsScrollDown) {
+            if (a11y == null) return a11yOffResult("Scroll Down")
+            val j = a11y.scrollScreen("down")
+            return OfflineMatch("Done.", listOf(ToolActionRecord("scroll_screen", "Scroll Down", j.optBoolean("ok"), j.optString("message"))))
+        }
+        if (wantsSwipeLeft) {
+            if (a11y == null) return a11yOffResult("Swipe Left")
+            val j = a11y.scrollScreen("left")
+            return OfflineMatch("Done.", listOf(ToolActionRecord("scroll_screen", "Swipe Left", j.optBoolean("ok"), j.optString("message"))))
+        }
+        if (wantsSwipeRight) {
+            if (a11y == null) return a11yOffResult("Swipe Right")
+            val j = a11y.scrollScreen("right")
+            return OfflineMatch("Done.", listOf(ToolActionRecord("scroll_screen", "Swipe Right", j.optBoolean("ok"), j.optString("message"))))
+        }
+
+        // Direct voice Tap: "tap Search", "click Send", "Send dabao", "सर्च दबाओ"
+        val tapPrefix = Regex("^(?:tap|click|press|दबाओ|टैप)\\s+(.+)$").find(low)
+        val tapSuffix = Regex("^(.+?)\\s+(?:dabao|daba|tap|click|press|दबाओ|दबा|टैप|पर क्लिक|पे क्लिक)$").find(low)
+        val tapTarget = tapPrefix?.groupValues?.get(1)?.trim() ?: tapSuffix?.groupValues?.get(1)?.trim()
+        if (!tapTarget.isNullOrEmpty() && tapTarget.split(" ").size <= 3 && !tapTarget.containsAny("whatsapp", "youtube", "instagram")) {
+            if (a11y == null) return a11yOffResult("Tap $tapTarget")
+            val j = a11y.tapElement(null, tapTarget)
+            if (j.optBoolean("ok")) {
+                return OfflineMatch("Done.", listOf(ToolActionRecord("tap_element", "Tap $tapTarget", true, j.optString("message"))))
             }
         }
 
@@ -121,7 +171,7 @@ object OfflineCommandRouter {
         }
 
         // ─── Volume controls ────────────────────────────────────────────
-        if (low.containsAny("volume", "awaaz", "awaz", "sound", "आवाज़", "वॉल्यूम")) {
+        if (low.containsAny("volume", "awaaz", "awaz", "sound", "आवाज़", "आवाज", "वॉल्यूम")) {
             val percentMatch = Regex("(\\d{1,3})").find(low)?.groupValues?.get(1)?.toIntOrNull()
             val stream = when {
                 low.containsAny("alarm", "अलार्म") -> "alarm"
@@ -144,11 +194,11 @@ object OfflineCommandRouter {
 
         // ─── Media controls ─────────────────────────────────────────────
         when {
-            low.containsAny("pause", "stop music", "music band", "gaana band", "gana band", "gaana roko", "gana roko", "video band", "video roko", "song stop", "song pause", "रोको", "गाना बंद", "म्यूजिक बंद") -> {
+            low.containsAny("pause", "stop music", "music band", "gaana band", "gana band", "gaana roko", "gana roko", "video band", "video roko", "song stop", "song pause", "रोको", "गाना बंद", "म्यूजिक बंद", "पॉज़") -> {
                 val res = executor.execute("media_control", JSONObject().put("action", "pause"))
                 return OfflineMatch("Paused.", listOf(res.toActionRecord()))
             }
-            low in setOf("play", "resume", "resume music", "gaana chalao", "gana chalao", "play music", "chalu karo gaana") -> {
+            low in setOf("play", "resume", "resume music", "gaana chalao", "gana chalao", "play music", "chalu karo gaana", "प्ले", "चलाओ") -> {
                 val res = executor.execute("media_control", JSONObject().put("action", "play"))
                 return OfflineMatch("Playing.", listOf(res.toActionRecord()))
             }
@@ -232,6 +282,27 @@ object OfflineCommandRouter {
             return OfflineMatch(res.message, listOf(res.toActionRecord()))
         }
 
+        // ─── YouTube Search / Play (English + Hinglish + Devanagari!) ──
+        val ytMatch = Regex("^(?:youtube|यूट्यूब|यू ट्यूब)(?:\\s+(?:search|pe|par|पर|पे))?\\s+(.+?)(?:\\s+(?:chalao|bajao|play|search|dikhao|lagao|चलाओ|बजाओ|दिखाओ|सर्च|खोजो))?$", RegexOption.IGNORE_CASE).find(low)
+            ?: Regex("^play\\s+(.+?)\\s+on\\s+youtube$", RegexOption.IGNORE_CASE).find(low)
+        if (ytMatch != null) {
+            val q = ytMatch.groupValues[1].trim()
+            if (q.isNotEmpty() && q !in setOf("kholo", "open", "chalu", "खोलो", "ओपन", "चालू")) {
+                val res = executor.execute("web_search", JSONObject().put("query", q).put("target", "youtube"))
+                return OfflineMatch("YouTube pe '$q'.", listOf(res.toActionRecord()))
+            }
+        }
+
+        // ─── Google Search (English + Hinglish + Devanagari!) ───────────
+        val googleMatch = Regex("^(?:google|search|गूगल|सर्च)(?:\\s+(?:pe|par|पर|पे))?\\s+(.+?)(?:\\s+(?:search|dikhao|khojo|सर्च|खोजो|दिखाओ))?$", RegexOption.IGNORE_CASE).find(low)
+        if (googleMatch != null) {
+            val q = googleMatch.groupValues[1].trim()
+            if (q.isNotEmpty() && q !in setOf("kholo", "open", "chalu", "खोलो", "ओपन", "चालू")) {
+                val res = executor.execute("web_search", JSONObject().put("query", q).put("target", "google"))
+                return OfflineMatch("Google pe '$q'.", listOf(res.toActionRecord()))
+            }
+        }
+
         // ─── Open App (smart English + Hinglish + Devanagari Hindi!) ────
         val openPrefix = Regex("^(?:open|launch|start|kholo|chalu|खोलो|ओपन)\\s+([a-z0-9\\u0900-\\u097F .'_-]+)$").find(low)
         val openSuffix = Regex("^([a-z0-9\\u0900-\\u097F .'_-]+?)\\s+(?:kholo|khol|khol do|open karo|open|chalu karo|chalu|lagao|खोलो|खोल दो|खोल|ओपन करो|चालू करो|लगाओ)$").find(low)
@@ -266,20 +337,6 @@ object OfflineCommandRouter {
             }
             val res = executor.execute("open_app", JSONObject().put("app_name", appName))
             if (res.ok) return OfflineMatch(res.message, listOf(res.toActionRecord()))
-        }
-
-        // ─── YouTube / Google Search ────────────────────────────────────
-        val ytMatch = Regex("^(?:youtube(?:\\s+search|\\s+pe)?|play on youtube)\\s+(.+)$").find(low)
-        if (ytMatch != null) {
-            val q = ytMatch.groupValues[1].trim()
-            val res = executor.execute("web_search", JSONObject().put("query", q).put("target", "youtube"))
-            return OfflineMatch("YouTube pe '$q' search.", listOf(res.toActionRecord()))
-        }
-        val googleMatch = Regex("^(?:google|search)\\s+(.+)$").find(low)
-        if (googleMatch != null) {
-            val q = googleMatch.groupValues[1].trim()
-            val res = executor.execute("web_search", JSONObject().put("query", q).put("target", "google"))
-            return OfflineMatch("Google pe '$q' search.", listOf(res.toActionRecord()))
         }
 
         // ─── Quick Note ─────────────────────────────────────────────────

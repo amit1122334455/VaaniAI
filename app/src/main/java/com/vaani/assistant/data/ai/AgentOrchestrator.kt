@@ -52,6 +52,7 @@ class AgentOrchestrator(
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    @Volatile private var geminiCooldownUntilMs: Long = 0L
 
     suspend fun processMessage(
         userText: String,
@@ -90,10 +91,22 @@ class AgentOrchestrator(
         val model = preferences.activeModel
 
         val result = try {
-            when (provider) {
-                AiProvider.GEMINI -> runGeminiWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
-                AiProvider.GROQ -> runGroqWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
-                AiProvider.OPENROUTER -> runOpenAiLoop(provider, cleanInput, history, apiKey, model, onStepUpdate, quietMode)
+            val geminiOnCooldown = provider == AiProvider.GEMINI &&
+                System.currentTimeMillis() < geminiCooldownUntilMs &&
+                preferences.getApiKey(AiProvider.GROQ).isNotBlank()
+            when {
+                geminiOnCooldown -> {
+                    emitStep(onStepUpdate, "Using Groq (fast)…")
+                    runGroqWithFallback(
+                        cleanInput, history,
+                        preferences.getApiKey(AiProvider.GROQ),
+                        preferences.getModel(AiProvider.GROQ),
+                        onStepUpdate, quietMode
+                    )
+                }
+                provider == AiProvider.GEMINI -> runGeminiWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
+                provider == AiProvider.GROQ -> runGroqWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
+                else -> runOpenAiLoop(provider, cleanInput, history, apiKey, model, onStepUpdate, quietMode)
             }
         } catch (e: IOException) {
             val offline = OfflineCommandRouter.tryHandle(cleanInput, toolExecutor)
@@ -151,11 +164,7 @@ class AgentOrchestrator(
     ): AgentResponse {
         val candidates = listOf(
             primaryModel,
-            "gemini-flash-lite-latest",
-            "gemini-flash-latest",
-            "gemini-3.5-flash-lite",
-            "gemini-3.6-flash",
-            "gemini-3.1-flash-lite"
+            "gemini-flash-lite-latest"
         ).filter { it.isNotBlank() }.distinct()
 
         var lastError: Exception? = null
@@ -168,15 +177,19 @@ class AgentOrchestrator(
                 throw e
             } catch (e: Exception) {
                 val msg = e.message.orEmpty()
-                val retryable = msg.contains("429") || msg.contains("503") || msg.contains("500") ||
-                    msg.contains("404") || msg.contains("not found", true) || msg.contains("overload", true) ||
-                    msg.contains("RESOURCE_EXHAUSTED", true) || msg.contains("quota", true) ||
-                    msg.contains("INVALID_ARGUMENT", true)
+                val is429 = msg.contains("429") || msg.contains("RESOURCE_EXHAUSTED", true) || msg.contains("quota", true)
+                if (is429) {
+                    // Cool down Gemini for 45s so requests jump straight to Groq without spamming dead retries!
+                    geminiCooldownUntilMs = System.currentTimeMillis() + 45_000L
+                    throw e
+                }
+                val retryable = msg.contains("503") || msg.contains("500") ||
+                    msg.contains("404") || msg.contains("not found", true) || msg.contains("overload", true)
                 if (!retryable) throw e
                 lastError = e
                 if (idx < candidates.lastIndex) {
                     emitStep(onStepUpdate, "Switching model…")
-                    kotlinx.coroutines.delay(if (msg.contains("429")) 550L else 250L)
+                    kotlinx.coroutines.delay(250L)
                 }
             }
         }
@@ -350,7 +363,7 @@ Rules:
         quietMode: Boolean = false
     ): AgentResponse {
         val contents = JSONArray()
-        for (msg in history.filter { !it.isError && it.text.isNotBlank() }.takeLast(if (quietMode) 4 else 8)) {
+        for (msg in history.filter { !it.isError && it.text.isNotBlank() }.takeLast(if (quietMode) 2 else 6)) {
             contents.put(
                 JSONObject()
                     .put("role", if (msg.role == MessageRole.USER) "user" else "model")
@@ -379,7 +392,7 @@ Rules:
                 .put("tools", toolsArray)
                 .put(
                     "generationConfig",
-                    JSONObject().put("temperature", if (quietMode) 0.35 else 0.5).put("maxOutputTokens", 512)
+                    JSONObject().put("temperature", if (quietMode) 0.3 else 0.5).put("maxOutputTokens", if (quietMode) 384 else 512)
                 )
 
             val responseJson = postJson(endpoint, bodyJson, authHeaders)

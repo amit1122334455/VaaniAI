@@ -438,6 +438,26 @@ class FloatingBubbleService : Service() {
                 return@launch
             }
 
+            // Clearly alert user when Accessibility Screen Control is turned off instead of claiming "Done ✓"!
+            if (response.actions.any { it.toolName == "accessibility_off" }) {
+                LiveAgentOverlayController.showHud(
+                    context = this@FloatingBubbleService,
+                    mode = HudMode.ERROR,
+                    title = "Screen Control OFF",
+                    subtitle = "Enable in Studio → Access",
+                    autoHideMs = 2600L
+                )
+                if (app.preferences.autoSpeak) {
+                    awaitingAutoListen = true
+                    setOrbState(OrbState.SPEAKING)
+                    voiceManager?.speak("Screen Control off hai. Studio mein Access se on kar do.", app.preferences.voiceLanguage.code, response.emotion)
+                } else {
+                    LiveAgentOverlayController.setGlowActive(this@FloatingBubbleService, false)
+                    setOrbState(OrbState.IDLE)
+                }
+                return@launch
+            }
+
             // Pure action completed: SILENT 4 out of 5 times — only whisper "Ho gaya" occasionally!
             val isInfoAction = response.actions.any {
                 it.toolName == "get_device_status" || it.toolName == "read_notifications" || it.toolName == "calculate"
