@@ -90,7 +90,11 @@ fun CommandsScreen(
             Spacer(Modifier.height(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QuickTile("Torch", "ON / OFF", Icons.Rounded.FlashlightOn, VaaniColors.Ochre, Modifier.weight(1f)) {
+                    QuickTile("Brief", "No Key", Icons.Rounded.WbSunny, VaaniColors.Ochre, Modifier.weight(1f)) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onQuickAction("morning_brief")
+                    }
+                    QuickTile("Torch", "ON / OFF", Icons.Rounded.FlashlightOn, VaaniColors.DustyRed, Modifier.weight(1f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("torch_on")
                     }
@@ -98,21 +102,17 @@ fun CommandsScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("status")
                     }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuickTile("Mute", "Silent", Icons.Rounded.VolumeOff, VaaniColors.Cobalt, Modifier.weight(1f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("mute")
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuickTile("Alarm", "7:30 AM", Icons.Rounded.Alarm, VaaniColors.Bone, Modifier.weight(1f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("alarm_730")
                     }
-                    QuickTile("Timer", "5 min", Icons.Rounded.Timer, VaaniColors.Taupe, Modifier.weight(1f)) {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onQuickAction("timer_5m")
-                    }
-                    QuickTile("Capture", "Screen", Icons.Rounded.Screenshot, VaaniColors.DustyRed, Modifier.weight(1f)) {
+                    QuickTile("Capture", "Screen", Icons.Rounded.Screenshot, VaaniColors.Taupe, Modifier.weight(1f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("screenshot")
                     }
@@ -178,6 +178,8 @@ fun CommandsScreen(
             Spacer(Modifier.height(10.dp))
             PromptStudioCard(
                 prompts = listOf(
+                    "Morning brief for Pune",
+                    "Morning brief",
                     "Instagram kholo aur post like karo",
                     "Scroll down karo",
                     "Meri notifications padho",

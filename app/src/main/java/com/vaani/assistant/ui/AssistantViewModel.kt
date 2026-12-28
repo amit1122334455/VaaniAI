@@ -8,7 +8,9 @@ import androidx.lifecycle.viewModelScope
 import com.vaani.assistant.VaaniApp
 import com.vaani.assistant.data.ai.AgentOrchestrator
 import com.vaani.assistant.data.model.ActionTraceEntry
+import com.vaani.assistant.data.model.AiCreativityPreset
 import com.vaani.assistant.data.model.AiProvider
+import com.vaani.assistant.data.model.ReplyLengthPreset
 import com.vaani.assistant.data.model.AppThemeId
 import com.vaani.assistant.data.model.AvatarEmotion
 import com.vaani.assistant.data.model.AvatarFrame
@@ -83,6 +85,14 @@ data class SettingsUiState(
     val voicePitch: Float = 1.08f,
     val customTtsUrl: String = "",
     val customLlmBaseUrl: String = "",
+    val morningBriefCity: String = "",
+    val privacyShieldEnabled: Boolean = true,
+    val offlineFirstMode: Boolean = true,
+    val ecoPerformanceMode: Boolean = false,
+    val maxToolSteps: Int = 12,
+    val aiCreativityPreset: AiCreativityPreset = AiCreativityPreset.BALANCED,
+    val replyLengthPreset: ReplyLengthPreset = ReplyLengthPreset.NORMAL,
+    val bubbleIdleAutoOffMin: Int = 5,
     val readyPoolCount: Int = 0,
     val readyProviders: Set<AiProvider> = emptySet(),
     val onboardingDone: Boolean = false
@@ -96,8 +106,15 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val notesStore = app.notesStore
     private val memoryStore = app.memoryStore
     private val actionTraceStore = app.actionTraceStore
+    private val morningBriefProvider = app.morningBriefProvider
     private val toolExecutor = app.toolExecutor
-    private val orchestrator = AgentOrchestrator(prefs, memoryStore, toolExecutor, actionTraceStore)
+    private val orchestrator = AgentOrchestrator(
+        prefs,
+        memoryStore,
+        toolExecutor,
+        actionTraceStore,
+        morningBriefProvider
+    )
     val voiceManager = VoiceManager(application, prefs)
 
     private val _messages = MutableStateFlow(chatStore.loadMessages())
@@ -312,6 +329,26 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun runQuickAction(actionId: String) {
         viewModelScope.launch {
+            if (actionId == "morning_brief") {
+                val t0 = System.nanoTime()
+                val briefText = morningBriefProvider.generateBrief()
+                val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+                actionTraceStore.record("No-Key Brief", "morning_brief", JSONObject().put("city", prefs.morningBriefCity.ifBlank { "unset" }).toString(), elapsedMs, true, briefText.take(120))
+                _actionTraces.value = actionTraceStore.loadTraces()
+                _currentEmotion.value = AvatarEmotion.HAPPY
+                appendMessage(
+                    ChatMessage(
+                        role = MessageRole.ASSISTANT,
+                        text = briefText,
+                        actions = listOf(com.vaani.assistant.data.model.ToolActionRecord("morning_brief", "Morning Brief", true, prefs.morningBriefCity.ifBlank { "India headlines" })),
+                        emotion = AvatarEmotion.HAPPY
+                    )
+                )
+                if (prefs.autoSpeak) {
+                    voiceManager.speak(briefText, prefs.voiceLanguage.code, AvatarEmotion.HAPPY)
+                }
+                return@launch
+            }
             val t0 = System.nanoTime()
             val res = withContext(Dispatchers.IO) {
                 when (actionId) {
@@ -357,9 +394,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     "good_morning" -> {
                         val st = toolExecutor.executeSuspend("get_device_status", JSONObject())
                         val notes = toolExecutor.executeSuspend("list_notes", JSONObject())
+                        val brief = morningBriefProvider.generateBrief()
                         results.add(st)
                         results.add(notes)
-                        summary = "Good morning! ${st.message}. ${notes.message}"
+                        summary = "Good morning! $brief ${notes.message}"
                         mood = AvatarEmotion.HAPPY
                     }
                     "focus" -> {
@@ -789,6 +827,46 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _settings.value = readSettings()
     }
 
+    fun setMorningBriefCity(city: String) {
+        prefs.morningBriefCity = city
+        _settings.value = readSettings()
+    }
+
+    fun setPrivacyShieldEnabled(enabled: Boolean) {
+        prefs.privacyShieldEnabled = enabled
+        _settings.value = readSettings()
+    }
+
+    fun setOfflineFirstMode(enabled: Boolean) {
+        prefs.offlineFirstMode = enabled
+        _settings.value = readSettings()
+    }
+
+    fun setEcoPerformanceMode(enabled: Boolean) {
+        prefs.ecoPerformanceMode = enabled
+        _settings.value = readSettings()
+    }
+
+    fun setMaxToolSteps(steps: Int) {
+        prefs.maxToolSteps = steps
+        _settings.value = readSettings()
+    }
+
+    fun selectAiCreativity(preset: AiCreativityPreset) {
+        prefs.aiCreativityPreset = preset
+        _settings.value = readSettings()
+    }
+
+    fun selectReplyLength(preset: ReplyLengthPreset) {
+        prefs.replyLengthPreset = preset
+        _settings.value = readSettings()
+    }
+
+    fun setBubbleIdleAutoOffMin(minutes: Int) {
+        prefs.bubbleIdleAutoOffMin = minutes
+        _settings.value = readSettings()
+    }
+
     private fun readSettings(): SettingsUiState {
         val provider = prefs.provider
         return SettingsUiState(
@@ -831,6 +909,14 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             voicePitch = prefs.voicePitch,
             customTtsUrl = prefs.customTtsUrl,
             customLlmBaseUrl = prefs.customLlmBaseUrl,
+            morningBriefCity = prefs.morningBriefCity,
+            privacyShieldEnabled = prefs.privacyShieldEnabled,
+            offlineFirstMode = prefs.offlineFirstMode,
+            ecoPerformanceMode = prefs.ecoPerformanceMode,
+            maxToolSteps = prefs.maxToolSteps,
+            aiCreativityPreset = prefs.aiCreativityPreset,
+            replyLengthPreset = prefs.replyLengthPreset,
+            bubbleIdleAutoOffMin = prefs.bubbleIdleAutoOffMin,
             readyPoolCount = prefs.readyPoolCount(),
             readyProviders = AiProvider.entries.filter { p ->
                 if (p == AiProvider.CUSTOM) prefs.customLlmBaseUrl.isNotBlank() else prefs.getApiKey(p).isNotBlank()

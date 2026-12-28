@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.vaani.assistant.accessibility.VaaniAccessibilityService
+import com.vaani.assistant.data.model.AiCreativityPreset
 import com.vaani.assistant.data.model.AiProvider
 import com.vaani.assistant.data.model.AppThemeId
 import com.vaani.assistant.data.model.AvatarEmotion
@@ -79,6 +80,7 @@ import com.vaani.assistant.data.model.CharacterId
 import com.vaani.assistant.data.model.ElevenVoicePreset
 import com.vaani.assistant.data.model.GeminiVoice
 import com.vaani.assistant.data.model.ParticleStyle
+import com.vaani.assistant.data.model.ReplyLengthPreset
 import com.vaani.assistant.data.model.SarvamVoice
 import com.vaani.assistant.data.model.VoiceEngine
 import com.vaani.assistant.data.model.VoiceLanguage
@@ -148,7 +150,15 @@ fun StudioScreen(
     onVoiceSpeedChange: (Float) -> Unit = {},
     onVoicePitchChange: (Float) -> Unit = {},
     onCustomTtsUrlChange: (String) -> Unit = {},
-    onCustomLlmBaseUrlChange: (String) -> Unit = {}
+    onCustomLlmBaseUrlChange: (String) -> Unit = {},
+    onMorningBriefCityChange: (String) -> Unit = {},
+    onPrivacyShieldChange: (Boolean) -> Unit = {},
+    onOfflineFirstChange: (Boolean) -> Unit = {},
+    onEcoModeChange: (Boolean) -> Unit = {},
+    onMaxToolStepsChange: (Int) -> Unit = {},
+    onSelectCreativity: (AiCreativityPreset) -> Unit = {},
+    onSelectReplyLength: (ReplyLengthPreset) -> Unit = {},
+    onBubbleIdleAutoOffChange: (Int) -> Unit = {}
 ) {
     val context = LocalContext.current
     var studioTab by remember { mutableIntStateOf(0) } // 0=Look, 1=Voice, 2=AI, 3=Access
@@ -395,7 +405,15 @@ fun StudioScreen(
                             onUserNameChange = onUserNameChange,
                             onUserNicknameChange = onUserNicknameChange,
                             onDualBrainModeChange = onDualBrainModeChange,
-                            onCustomLlmBaseUrlChange = onCustomLlmBaseUrlChange
+                            onCustomLlmBaseUrlChange = onCustomLlmBaseUrlChange,
+                            onMorningBriefCityChange = onMorningBriefCityChange,
+                            onPrivacyShieldChange = onPrivacyShieldChange,
+                            onOfflineFirstChange = onOfflineFirstChange,
+                            onEcoModeChange = onEcoModeChange,
+                            onMaxToolStepsChange = onMaxToolStepsChange,
+                            onSelectCreativity = onSelectCreativity,
+                            onSelectReplyLength = onSelectReplyLength,
+                            onBubbleIdleAutoOffChange = onBubbleIdleAutoOffChange
                         )
                         else -> StudioAccessTab(
                             permReadyCount = permReadyCount,
@@ -1017,7 +1035,15 @@ private fun StudioAiTab(
     onUserNameChange: (String) -> Unit,
     onUserNicknameChange: (String) -> Unit,
     onDualBrainModeChange: (Boolean) -> Unit,
-    onCustomLlmBaseUrlChange: (String) -> Unit
+    onCustomLlmBaseUrlChange: (String) -> Unit,
+    onMorningBriefCityChange: (String) -> Unit,
+    onPrivacyShieldChange: (Boolean) -> Unit,
+    onOfflineFirstChange: (Boolean) -> Unit,
+    onEcoModeChange: (Boolean) -> Unit,
+    onMaxToolStepsChange: (Int) -> Unit,
+    onSelectCreativity: (AiCreativityPreset) -> Unit,
+    onSelectReplyLength: (ReplyLengthPreset) -> Unit,
+    onBubbleIdleAutoOffChange: (Int) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         StudioSectionHeader(
@@ -1163,6 +1189,63 @@ private fun StudioAiTab(
             }
             StudioInsetDivider()
             InsetToggleRow("Dual-Brain Orchestrator", "Fast Groq for quick tasks + Smart Gemini for vision/multi-step", state.dualBrainMode, onDualBrainModeChange)
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        StudioSectionHeader("Optimization & Safety", badge = "v13.4", badgeTint = VaaniColors.Sage)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .studioCard(cornerRadius = 22.dp, elevation = 8.dp)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            InsetToggleRow("Privacy Shield", "Auto-hide API keys, OTPs & card numbers before cloud AI", state.privacyShieldEnabled, onPrivacyShieldChange)
+            StudioInsetDivider()
+            InsetToggleRow("Offline-First Fast Path", "Run local controls, math & Morning Brief with zero API quota", state.offlineFirstMode, onOfflineFirstChange)
+            StudioInsetDivider()
+            InsetToggleRow("Eco Performance Mode", "Shorter history (3 turns) & compact tokens for faster replies", state.ecoPerformanceMode, onEcoModeChange)
+            StudioInsetDivider()
+            val stepOptions = listOf(6, 12, 20)
+            ChipSection(
+                "Max Tool Steps Per Task",
+                stepOptions.map { "$it steps" },
+                stepOptions.indexOf(state.maxToolSteps).takeIf { it >= 0 } ?: 1
+            ) { onMaxToolStepsChange(stepOptions[it]) }
+            ChipSection(
+                "AI Creativity (Temperature)",
+                AiCreativityPreset.entries.map { it.label },
+                AiCreativityPreset.entries.indexOf(state.aiCreativityPreset)
+            ) { onSelectCreativity(AiCreativityPreset.entries[it]) }
+            ChipSection(
+                "Reply Length",
+                ReplyLengthPreset.entries.map { it.label },
+                ReplyLengthPreset.entries.indexOf(state.replyLengthPreset)
+            ) { onSelectReplyLength(ReplyLengthPreset.entries[it]) }
+            val idleOptions = listOf(0 to "Never", 5 to "5 min", 15 to "15 min")
+            ChipSection(
+                "Bubble Quiet Auto-Off (Battery Guard)",
+                idleOptions.map { it.second },
+                idleOptions.indexOfFirst { it.first == state.bubbleIdleAutoOffMin }.takeIf { it >= 0 } ?: 1
+            ) { onBubbleIdleAutoOffChange(idleOptions[it].first) }
+            OutlinedTextField(
+                value = state.morningBriefCity,
+                onValueChange = onMorningBriefCityChange,
+                label = { Text("Morning Brief City (No API Key)") },
+                placeholder = { Text("e.g. Pune, Delhi, Ranchi", color = VaaniColors.Muted) },
+                supportingText = {
+                    Text(
+                        "Free Open-Meteo weather + top 3 India headlines + low battery alert.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VaaniColors.Muted
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = studioTextFieldColors()
+            )
         }
     }
 

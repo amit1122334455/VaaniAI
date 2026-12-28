@@ -91,6 +91,20 @@ class FloatingBubbleService : Service() {
     private var quietTaskCounter = 0
     private var pendingConfirm: PendingConfirmation? = null
 
+    private val idleAutoOffRunnable = Runnable {
+        if (liveLoopActive && activeTaskJob?.isActive != true) {
+            stopLiveSession(silent = true)
+        }
+    }
+
+    private fun resetIdleAutoOff() {
+        uiHandler.removeCallbacks(idleAutoOffRunnable)
+        val mins = (application as VaaniApp).preferences.bubbleIdleAutoOffMin
+        if (mins > 0 && liveLoopActive && !wakeStandby) {
+            uiHandler.postDelayed(idleAutoOffRunnable, mins * 60_000L)
+        }
+    }
+
     private fun extractWakeCommand(raw: String): Pair<Boolean, String> {
         val low = raw.lowercase().trim()
         val triggers = listOf("hey bhumika", "ok bhumika", "sun bhumika", "bhumika", "bhumki", "भूमिका", "हे भूमिका", "सुन भूमिका")
@@ -125,7 +139,13 @@ class FloatingBubbleService : Service() {
             return
         }
         val app = application as VaaniApp
-        orchestrator = AgentOrchestrator(app.preferences, app.memoryStore, app.toolExecutor, app.actionTraceStore)
+        orchestrator = AgentOrchestrator(
+            app.preferences,
+            app.memoryStore,
+            app.toolExecutor,
+            app.actionTraceStore,
+            app.morningBriefProvider
+        )
         voiceManager = VoiceManager(this, app.preferences).also { vm ->
             vm.onFinalResult = { spoken ->
                 silenceMisses = 0
@@ -306,6 +326,7 @@ class FloatingBubbleService : Service() {
         silenceMisses = 0
         awaitingAutoListen = false
         setOrbState(OrbState.LISTENING)
+        resetIdleAutoOff()
         LiveAgentOverlayController.setGlowActive(this, true)
         LiveAgentOverlayController.showHud(
             context = this,
@@ -556,6 +577,7 @@ class FloatingBubbleService : Service() {
     }
 
     private fun stopLiveSession(silent: Boolean, message: String? = null) {
+        uiHandler.removeCallbacks(idleAutoOffRunnable)
         liveLoopActive = false
         awaitingAutoListen = false
         pendingConfirm = null

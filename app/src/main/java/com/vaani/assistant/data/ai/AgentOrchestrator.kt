@@ -10,8 +10,11 @@ import com.vaani.assistant.data.model.VoiceLanguage
 import com.vaani.assistant.data.storage.ActionTraceStore
 import com.vaani.assistant.data.storage.AppPreferences
 import com.vaani.assistant.data.storage.MemoryStore
+import com.vaani.assistant.tools.MorningBriefParser
+import com.vaani.assistant.tools.MorningBriefProvider
 import com.vaani.assistant.tools.OfflineCommandRouter
 import com.vaani.assistant.tools.PhoneToolExecutor
+import com.vaani.assistant.tools.PrivacyScrubber
 import com.vaani.assistant.tools.ToolRegistry
 import com.vaani.assistant.voice.EmotionParser
 import kotlinx.coroutines.CancellationException
@@ -44,7 +47,8 @@ class AgentOrchestrator(
     private val preferences: AppPreferences,
     private val memoryStore: MemoryStore,
     private val toolExecutor: PhoneToolExecutor,
-    private val traceStore: ActionTraceStore? = null
+    private val traceStore: ActionTraceStore? = null,
+    private val morningBriefProvider: MorningBriefProvider? = null
 ) {
     private val client = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(5, 3, TimeUnit.MINUTES))
@@ -74,27 +78,57 @@ class AgentOrchestrator(
             return@withContext AgentResponse("Boliye, main sun raha hoon.")
         }
 
-        // Fast-path: instant (<40ms) execution for obvious phone & screen commands even when online!
-        val fastStartNs = System.nanoTime()
-        val fastMatch = OfflineCommandRouter.tryHandle(cleanInput, toolExecutor)
-        if (fastMatch != null) {
-            val elapsedMs = ((System.nanoTime() - fastStartNs) / 1_000_000L).coerceAtLeast(0L)
-            fastMatch.actions.forEach { act ->
-                traceStore?.record(
-                    providerLabel = "Fast-Path",
-                    toolName = act.toolName,
-                    argsJson = JSONObject().put("input", cleanInput.take(80)).toString(),
-                    latencyMs = elapsedMs,
-                    success = act.success,
-                    detail = act.detail
-                )
-            }
+        // Zero-API Morning Brief (Open-Meteo weather + top 3 India news + low battery alert!)
+        if (morningBriefProvider != null && MorningBriefParser.isMorningBriefRequest(cleanInput)) {
+            val t0 = System.nanoTime()
+            val briefText = morningBriefProvider.generateBrief(cleanInput)
+            val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+            traceStore?.record(
+                providerLabel = "No-Key Brief",
+                toolName = "morning_brief",
+                argsJson = JSONObject().put("city", preferences.morningBriefCity.ifBlank { "unset" }).toString(),
+                latencyMs = elapsedMs,
+                success = true,
+                detail = briefText.take(120)
+            )
             return@withContext AgentResponse(
-                reply = if (quietMode && !fastMatch.speakReply) "Done" else fastMatch.reply,
-                actions = fastMatch.actions,
+                reply = briefText,
+                actions = listOf(
+                    ToolActionRecord(
+                        toolName = "morning_brief",
+                        label = "Morning Brief",
+                        success = true,
+                        detail = preferences.morningBriefCity.ifBlank { "India headlines" }
+                    )
+                ),
                 emotion = AvatarEmotion.HAPPY,
                 isOffline = false
             )
+        }
+
+        // Fast-path: instant (<40ms) execution for obvious phone & screen commands even when online!
+        if (preferences.offlineFirstMode) {
+            val fastStartNs = System.nanoTime()
+            val fastMatch = OfflineCommandRouter.tryHandle(cleanInput, toolExecutor)
+            if (fastMatch != null) {
+                val elapsedMs = ((System.nanoTime() - fastStartNs) / 1_000_000L).coerceAtLeast(0L)
+                fastMatch.actions.forEach { act ->
+                    traceStore?.record(
+                        providerLabel = "Fast-Path",
+                        toolName = act.toolName,
+                        argsJson = JSONObject().put("input", cleanInput.take(80)).toString(),
+                        latencyMs = elapsedMs,
+                        success = act.success,
+                        detail = act.detail
+                    )
+                }
+                return@withContext AgentResponse(
+                    reply = if (quietMode && !fastMatch.speakReply) "Done" else fastMatch.reply,
+                    actions = fastMatch.actions,
+                    emotion = AvatarEmotion.HAPPY,
+                    isOffline = false
+                )
+            }
         }
 
         // If no API key is configured, return helpful setup note.
@@ -107,17 +141,18 @@ class AgentOrchestrator(
             )
         }
 
+        val safeInput = if (preferences.privacyShieldEnabled) PrivacyScrubber.scrub(cleanInput) else cleanInput
         val provider = preferences.provider
         val apiKey = preferences.activeApiKey
         val model = preferences.activeModel
 
         val result = try {
-            val lowCmd = cleanInput.lowercase()
+            val lowCmd = safeInput.lowercase()
             val isComplexAgentTask = listOf(
                 " aur ", " और ", " and ", " then ", " फिर ", " phir ", " search bar",
                 " सर्च बार", "bhejo", "भेजो", "comment", "कमेंट", "screen", "स्क्रीन",
                 "dekh", "देख", "likho", "लिखो", "type", "टाइप", "select", "click", "tap"
-            ).any { lowCmd.contains(it) } || cleanInput.length > 60
+            ).any { lowCmd.contains(it) } || safeInput.length > 60
 
             val groqKey = preferences.getApiKey(AiProvider.GROQ)
             val geminiKey = preferences.getApiKey(AiProvider.GEMINI)
@@ -134,19 +169,19 @@ class AgentOrchestrator(
             when {
                 useFastGroq -> {
                     emitStep(onStepUpdate, "Fast brain (Groq)…")
-                    runGroqWithFallback(cleanInput, history, groqKey, preferences.getModel(AiProvider.GROQ), onStepUpdate, quietMode)
+                    runGroqWithFallback(safeInput, history, groqKey, preferences.getModel(AiProvider.GROQ), onStepUpdate, quietMode)
                 }
                 useSmartGemini -> {
                     emitStep(onStepUpdate, "Smart vision brain…")
-                    runGeminiWithFallback(cleanInput, history, geminiKey, preferences.getModel(AiProvider.GEMINI), onStepUpdate, quietMode)
+                    runGeminiWithFallback(safeInput, history, geminiKey, preferences.getModel(AiProvider.GEMINI), onStepUpdate, quietMode)
                 }
                 provider == AiProvider.GEMINI && geminiOnCooldown -> {
-                    tryCrossProviderFallback(AiProvider.GEMINI, cleanInput, history, onStepUpdate, quietMode)
-                        ?: runGeminiWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
+                    tryCrossProviderFallback(AiProvider.GEMINI, safeInput, history, onStepUpdate, quietMode)
+                        ?: runGeminiWithFallback(safeInput, history, apiKey, model, onStepUpdate, quietMode)
                 }
-                provider == AiProvider.GEMINI -> runGeminiWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
-                provider == AiProvider.GROQ -> runGroqWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
-                else -> runOpenAiLoop(provider, cleanInput, history, apiKey, model, onStepUpdate, quietMode)
+                provider == AiProvider.GEMINI -> runGeminiWithFallback(safeInput, history, apiKey, model, onStepUpdate, quietMode)
+                provider == AiProvider.GROQ -> runGroqWithFallback(safeInput, history, apiKey, model, onStepUpdate, quietMode)
+                else -> runOpenAiLoop(provider, safeInput, history, apiKey, model, onStepUpdate, quietMode)
             }
         } catch (e: IOException) {
             val offline = OfflineCommandRouter.tryHandle(cleanInput, toolExecutor)
@@ -170,7 +205,7 @@ class AgentOrchestrator(
             throw e
         } catch (e: Exception) {
             // Automatic cross-provider failover if Gemini hit quota/limit & user saved a Groq/OpenRouter key!
-            val backupRes = tryCrossProviderFallback(provider, cleanInput, history, onStepUpdate, quietMode)
+            val backupRes = tryCrossProviderFallback(provider, safeInput, history, onStepUpdate, quietMode)
             if (backupRes != null) {
                 backupRes
             } else {
@@ -384,7 +419,7 @@ $personalityBlock$quietBlock
 
 Rules:
 - $langHint
-- Keep spoken replies short, crisp, and natural (1–3 sentences unless the user explicitly asks for detail). Avoid markdown tables or long bullet dumps since replies are read aloud.
+- ${preferences.replyLengthPreset.promptHint} Avoid markdown tables or long bullet dumps since replies are read aloud.
 - You control real Android functions via tools. Always call the appropriate tool instead of pretending you did something.
 - When the user asks to call or WhatsApp someone by name (e.g. "Rahul ko call karo"), call lookup_contact FIRST to get the real phone number, then call make_call or send_whatsapp_message.
 - If open_app fails to find an app, call list_installed_apps to find the real label and retry.
@@ -420,11 +455,18 @@ Rules:
         quietMode: Boolean = false
     ): AgentResponse {
         val contents = JSONArray()
-        for (msg in history.filter { !it.isError && it.text.isNotBlank() }.takeLast(if (quietMode) 2 else 6)) {
+        val histLimit = when {
+            preferences.ecoPerformanceMode -> 3
+            quietMode -> 2
+            else -> 6
+        }
+        val scrubOn = preferences.privacyShieldEnabled
+        for (msg in history.filter { !it.isError && it.text.isNotBlank() }.takeLast(histLimit)) {
+            val safeHist = if (scrubOn) PrivacyScrubber.scrub(msg.text) else msg.text
             contents.put(
                 JSONObject()
                     .put("role", if (msg.role == MessageRole.USER) "user" else "model")
-                    .put("parts", JSONArray().put(JSONObject().put("text", msg.text)))
+                    .put("parts", JSONArray().put(JSONObject().put("text", safeHist)))
             )
         }
         contents.put(
@@ -438,8 +480,14 @@ Rules:
         val systemPrompt = buildSystemPrompt(quietMode)
         val endpoint = "${AiProvider.GEMINI.baseUrl}/models/$model:generateContent"
         val authHeaders = mapOf("x-goog-api-key" to apiKey)
+        val temp = if (quietMode) 0.3 else preferences.aiCreativityPreset.temperature
+        val maxTokens = when {
+            preferences.ecoPerformanceMode -> 320
+            quietMode -> 384
+            else -> 512
+        }
 
-        repeat(20) {
+        repeat(preferences.maxToolSteps) {
             val bodyJson = JSONObject()
                 .put(
                     "systemInstruction",
@@ -449,7 +497,7 @@ Rules:
                 .put("tools", toolsArray)
                 .put(
                     "generationConfig",
-                    JSONObject().put("temperature", if (quietMode) 0.3 else 0.5).put("maxOutputTokens", if (quietMode) 384 else 512)
+                    JSONObject().put("temperature", temp).put("maxOutputTokens", maxTokens)
                 )
 
             val responseJson = postJson(endpoint, bodyJson, authHeaders)
@@ -519,12 +567,15 @@ Rules:
                     detail = result.message
                 )
                 actions.add(result.toActionRecord())
+                val safePayload = if (scrubOn) {
+                    runCatching { JSONObject(PrivacyScrubber.scrub(result.payload.toString())) }.getOrDefault(result.payload)
+                } else result.payload
                 responseParts.put(
                     JSONObject().put(
                         "functionResponse",
                         JSONObject()
                             .put("name", name)
-                            .put("response", result.payload)
+                            .put("response", safePayload)
                     )
                 )
                 result.visionImageBase64?.let { b64 -> visionImages.add(b64) }
@@ -568,12 +619,19 @@ Rules:
         quietMode: Boolean = false
     ): AgentResponse {
         val messages = JSONArray()
+        val histLimit = when {
+            preferences.ecoPerformanceMode -> 3
+            quietMode -> 4
+            else -> 8
+        }
+        val scrubOn = preferences.privacyShieldEnabled
         messages.put(JSONObject().put("role", "system").put("content", buildSystemPrompt(quietMode)))
-        for (msg in history.filter { !it.isError && it.text.isNotBlank() }.takeLast(if (quietMode) 4 else 8)) {
+        for (msg in history.filter { !it.isError && it.text.isNotBlank() }.takeLast(histLimit)) {
+            val safeHist = if (scrubOn) PrivacyScrubber.scrub(msg.text) else msg.text
             messages.put(
                 JSONObject()
                     .put("role", if (msg.role == MessageRole.USER) "user" else "assistant")
-                    .put("content", msg.text)
+                    .put("content", safeHist)
             )
         }
         messages.put(JSONObject().put("role", "user").put("content", userText))
@@ -595,16 +653,18 @@ Rules:
         }
 
         val isDeepSeekReasoner = provider == AiProvider.DEEPSEEK && model.contains("reasoner", ignoreCase = true)
-        repeat(20) {
+        val temp = preferences.aiCreativityPreset.temperature
+        val maxTokens = if (preferences.ecoPerformanceMode) 320 else 512
+        repeat(preferences.maxToolSteps) {
             val bodyJson = JSONObject()
                 .put("model", model)
                 .put("messages", messages)
-                .put("max_tokens", 512)
+                .put("max_tokens", maxTokens)
             if (!isDeepSeekReasoner) {
                 bodyJson
                     .put("tools", toolsArray)
                     .put("tool_choice", "auto")
-                    .put("temperature", 0.5)
+                    .put("temperature", temp)
             }
 
             val responseJson = postJson(endpoint, bodyJson, headers)
@@ -661,12 +721,13 @@ Rules:
                     detail = result.message
                 )
                 actions.add(result.toActionRecord())
+                val safeContent = if (scrubOn) PrivacyScrubber.scrub(result.payload.toString()) else result.payload.toString()
                 messages.put(
                     JSONObject()
                         .put("role", "tool")
                         .put("tool_call_id", callId)
                         .put("name", name)
-                        .put("content", result.payload.toString())
+                        .put("content", safeContent)
                 )
                 result.visionImageBase64?.let { b64 ->
                     messages.put(

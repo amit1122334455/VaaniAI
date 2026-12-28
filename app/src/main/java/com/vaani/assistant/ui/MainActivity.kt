@@ -414,7 +414,15 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         onVoiceSpeedChange = vm::setVoiceSpeed,
                         onVoicePitchChange = vm::setVoicePitch,
                         onCustomTtsUrlChange = vm::setCustomTtsUrl,
-                        onCustomLlmBaseUrlChange = vm::setCustomLlmBaseUrl
+                        onCustomLlmBaseUrlChange = vm::setCustomLlmBaseUrl,
+                        onMorningBriefCityChange = vm::setMorningBriefCity,
+                        onPrivacyShieldChange = vm::setPrivacyShieldEnabled,
+                        onOfflineFirstChange = vm::setOfflineFirstMode,
+                        onEcoModeChange = vm::setEcoPerformanceMode,
+                        onMaxToolStepsChange = vm::setMaxToolSteps,
+                        onSelectCreativity = vm::selectAiCreativity,
+                        onSelectReplyLength = vm::selectReplyLength,
+                        onBubbleIdleAutoOffChange = vm::setBubbleIdleAutoOffMin
                     )
                 }
             }

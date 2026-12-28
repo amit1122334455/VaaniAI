@@ -9,6 +9,7 @@ import com.vaani.assistant.data.storage.AppPreferences
 import com.vaani.assistant.data.storage.ChatStore
 import com.vaani.assistant.data.storage.MemoryStore
 import com.vaani.assistant.data.storage.NotesStore
+import com.vaani.assistant.tools.MorningBriefProvider
 import com.vaani.assistant.tools.PhoneToolExecutor
 
 class VaaniApp : Application() {
@@ -23,6 +24,8 @@ class VaaniApp : Application() {
         private set
     lateinit var actionTraceStore: ActionTraceStore
         private set
+    lateinit var morningBriefProvider: MorningBriefProvider
+        private set
     lateinit var toolExecutor: PhoneToolExecutor
         private set
 
@@ -34,6 +37,7 @@ class VaaniApp : Application() {
         notesStore = NotesStore(this)
         memoryStore = MemoryStore(this)
         actionTraceStore = ActionTraceStore(this)
+        morningBriefProvider = MorningBriefProvider(this, preferences)
         toolExecutor = PhoneToolExecutor(this, notesStore, memoryStore, preferences)
         createNotificationChannels()
     }

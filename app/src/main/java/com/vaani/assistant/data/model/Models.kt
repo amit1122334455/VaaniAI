@@ -296,3 +296,15 @@ enum class VoicePhase {
     THINKING,
     SPEAKING
 }
+
+enum class AiCreativityPreset(val label: String, val temperature: Double) {
+    PRECISE("Precise", 0.2),
+    BALANCED("Balanced", 0.5),
+    CREATIVE("Creative", 0.8)
+}
+
+enum class ReplyLengthPreset(val label: String, val promptHint: String) {
+    SHORT("Short", "Keep replies ultra-short: 1 crisp spoken sentence unless asked for detail."),
+    NORMAL("Normal", "Keep replies concise and natural: 1-3 short spoken sentences."),
+    DETAILED("Detailed", "Give helpful, clear explanations with slightly more detail when useful.")
+}

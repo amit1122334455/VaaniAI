@@ -70,6 +70,47 @@ class AppPreferences(private val context: Context) {
         get() = prefs.getString(KEY_CUSTOM_LLM_URL, "")?.trim() ?: ""
         set(value) = prefs.edit().putString(KEY_CUSTOM_LLM_URL, value.trim()).apply()
 
+    // v13.4 Optimization, Privacy & Morning Brief Settings
+    var morningBriefCity: String
+        get() = prefs.getString(KEY_MORNING_BRIEF_CITY, "")?.trim() ?: ""
+        set(value) = prefs.edit().putString(KEY_MORNING_BRIEF_CITY, value.trim()).apply()
+
+    var privacyShieldEnabled: Boolean
+        get() = prefs.getBoolean(KEY_PRIVACY_SHIELD, true)
+        set(value) = prefs.edit().putBoolean(KEY_PRIVACY_SHIELD, value).apply()
+
+    var offlineFirstMode: Boolean
+        get() = prefs.getBoolean(KEY_OFFLINE_FIRST, true)
+        set(value) = prefs.edit().putBoolean(KEY_OFFLINE_FIRST, value).apply()
+
+    var ecoPerformanceMode: Boolean
+        get() = prefs.getBoolean(KEY_ECO_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_ECO_MODE, value).apply()
+
+    var maxToolSteps: Int
+        get() = prefs.getInt(KEY_MAX_TOOL_STEPS, 12).coerceIn(4, 20)
+        set(value) = prefs.edit().putInt(KEY_MAX_TOOL_STEPS, value.coerceIn(4, 20)).apply()
+
+    var aiCreativityPreset: com.vaani.assistant.data.model.AiCreativityPreset
+        get() {
+            val raw = prefs.getString(KEY_AI_CREATIVITY, com.vaani.assistant.data.model.AiCreativityPreset.BALANCED.name)
+            return com.vaani.assistant.data.model.AiCreativityPreset.entries.firstOrNull { it.name == raw }
+                ?: com.vaani.assistant.data.model.AiCreativityPreset.BALANCED
+        }
+        set(value) = prefs.edit().putString(KEY_AI_CREATIVITY, value.name).apply()
+
+    var replyLengthPreset: com.vaani.assistant.data.model.ReplyLengthPreset
+        get() {
+            val raw = prefs.getString(KEY_REPLY_LENGTH, com.vaani.assistant.data.model.ReplyLengthPreset.NORMAL.name)
+            return com.vaani.assistant.data.model.ReplyLengthPreset.entries.firstOrNull { it.name == raw }
+                ?: com.vaani.assistant.data.model.ReplyLengthPreset.NORMAL
+        }
+        set(value) = prefs.edit().putString(KEY_REPLY_LENGTH, value.name).apply()
+
+    var bubbleIdleAutoOffMin: Int
+        get() = prefs.getInt(KEY_BUBBLE_IDLE_OFF_MIN, 5).coerceIn(0, 60)
+        set(value) = prefs.edit().putInt(KEY_BUBBLE_IDLE_OFF_MIN, value.coerceIn(0, 60)).apply()
+
     fun resolvedCustomLlmEndpoint(): String {
         val raw = customLlmBaseUrl.trim().trimEnd('/')
         if (raw.isEmpty()) return AiProvider.CUSTOM.baseUrl
@@ -401,6 +442,14 @@ class AppPreferences(private val context: Context) {
         private const val KEY_VOICE_PITCH = "voice_pitch_mult"
         private const val KEY_CUSTOM_TTS_URL = "voice_custom_tts_url"
         private const val KEY_CUSTOM_LLM_URL = "ai_custom_llm_base_url"
+        private const val KEY_MORNING_BRIEF_CITY = "brief_city"
+        private const val KEY_PRIVACY_SHIELD = "ai_privacy_shield"
+        private const val KEY_OFFLINE_FIRST = "ai_offline_first"
+        private const val KEY_ECO_MODE = "ai_eco_mode"
+        private const val KEY_MAX_TOOL_STEPS = "ai_max_tool_steps"
+        private const val KEY_AI_CREATIVITY = "ai_creativity_preset"
+        private const val KEY_REPLY_LENGTH = "ai_reply_length_preset"
+        private const val KEY_BUBBLE_IDLE_OFF_MIN = "bubble_idle_auto_off_min"
         private const val KEY_VRM_NAME = "vrm_model_name"
         private const val KEY_THEME = "app_theme"
         private const val KEY_MIGRATED_V4_LIGHT = "ui_v4_porcelain_migrated"
