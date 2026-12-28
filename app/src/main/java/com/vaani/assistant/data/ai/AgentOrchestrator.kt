@@ -91,18 +91,37 @@ class AgentOrchestrator(
         val model = preferences.activeModel
 
         val result = try {
+            val lowCmd = cleanInput.lowercase()
+            val isComplexAgentTask = listOf(
+                " aur ", " और ", " and ", " then ", " फिर ", " phir ", " search bar",
+                " सर्च बार", "bhejo", "भेजो", "comment", "कमेंट", "screen", "स्क्रीन",
+                "dekh", "देख", "likho", "लिखो", "type", "टाइप", "select", "click", "tap"
+            ).any { lowCmd.contains(it) } || cleanInput.length > 60
+
+            val groqKey = preferences.getApiKey(AiProvider.GROQ)
+            val geminiKey = preferences.getApiKey(AiProvider.GEMINI)
             val geminiOnCooldown = provider == AiProvider.GEMINI &&
                 System.currentTimeMillis() < geminiCooldownUntilMs &&
-                preferences.getApiKey(AiProvider.GROQ).isNotBlank()
+                groqKey.isNotBlank()
+
+            // Dual-Brain Orchestrator:
+            //   • Fast Brain (Groq LPU) handles simple requests in <0.5s
+            //   • Smart/Vision Brain (Gemini / OpenRouter) handles multi-step & Set-of-Marks screenshots!
+            val useFastGroq = preferences.dualBrainMode && !isComplexAgentTask && groqKey.isNotBlank() && provider != AiProvider.OPENROUTER
+            val useSmartGemini = preferences.dualBrainMode && isComplexAgentTask && geminiKey.isNotBlank() && !geminiOnCooldown && provider == AiProvider.GROQ
+
             when {
+                useFastGroq -> {
+                    emitStep(onStepUpdate, "Fast brain (Groq)…")
+                    runGroqWithFallback(cleanInput, history, groqKey, preferences.getModel(AiProvider.GROQ), onStepUpdate, quietMode)
+                }
+                useSmartGemini -> {
+                    emitStep(onStepUpdate, "Smart vision brain…")
+                    runGeminiWithFallback(cleanInput, history, geminiKey, preferences.getModel(AiProvider.GEMINI), onStepUpdate, quietMode)
+                }
                 geminiOnCooldown -> {
                     emitStep(onStepUpdate, "Using Groq (fast)…")
-                    runGroqWithFallback(
-                        cleanInput, history,
-                        preferences.getApiKey(AiProvider.GROQ),
-                        preferences.getModel(AiProvider.GROQ),
-                        onStepUpdate, quietMode
-                    )
+                    runGroqWithFallback(cleanInput, history, groqKey, preferences.getModel(AiProvider.GROQ), onStepUpdate, quietMode)
                 }
                 provider == AiProvider.GEMINI -> runGeminiWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
                 provider == AiProvider.GROQ -> runGroqWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
@@ -349,7 +368,9 @@ Rules:
     • If the user says "YouTube pe X chalao / play X": call `web_search(target="youtube", query=X)`, then `read_screen` or `look_at_screen`, and tap the first matching video!
     • If the user says "WhatsApp pe <Name> ko <Msg> bhejo": call `lookup_contact(name)` FIRST, then `send_whatsapp_message(phone_number, message, contact_name)`. If WhatsApp is already open on screen, call `read_screen` → `tap_element(name)` → `type_text(message, press_send=true)`!
     • If the user says "Instagram khol ke like / comment / scroll karo": call `open_app("Instagram")`, then `read_screen` / `look_at_screen` → `double_tap_screen` / `type_text` / `scroll_screen`!
-    • Whenever `read_screen` misses an unlabeled icon, 3-dot menu (`⋮`), video play button, or WhatsApp mic — call `look_at_screen` to SEE the live screenshot, then `tap_at_percent(x_pct, y_pct, label)` or `long_press_screen`!
+    • Whenever `read_screen` misses an unlabeled icon, 3-dot menu (`⋮`), video play button, or WhatsApp mic — call `look_at_screen`! It draws numbered Set-of-Marks badges (`[1]`, `[2]`, `[3]`...) on every clickable element. Prefer `tap_element(node_id=N)` using the exact visible badge number!
+    • To search inside the currently open app (YouTube, Flipkart, Instagram, Amazon, Chrome, WhatsApp), call `in_app_search(query)` directly in 1 step with ONLY the clean query (never include "kholo" or "search bar mein jao"!).
+    • SELF-VERIFY LOOP: after every critical `tap_element`, `type_text`, or `in_app_search`, verify the tool response/screen changed before saying 'Done'. If an action returned ok=false or did not change the screen, retry ONCE with `look_at_screen` + `tap_element(node_id=N)` or `tap_at_percent`.
     • Keep executing step-by-step until the FULL task is done, then reply with 1 word 'Done' in quiet mode!
 - Be honest about real limits: you NEVER touch OTP/password fields, lock screens, or banking/UPI/wallet apps.$memoryBlock
         """.trimIndent()

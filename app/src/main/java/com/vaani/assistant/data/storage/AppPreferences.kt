@@ -81,9 +81,31 @@ class AppPreferences(private val context: Context) {
         set(value) = prefs.edit().putString(KEY_ELEVENLABS_KEY, value.trim()).apply()
 
     var elevenLabsVoiceId: String
-        get() = prefs.getString(KEY_ELEVENLABS_VOICE_ID, DEFAULT_ELEVENLABS_VOICE)?.trim()
-            .takeUnless { it.isNullOrEmpty() } ?: DEFAULT_ELEVENLABS_VOICE
-        set(value) = prefs.edit().putString(KEY_ELEVENLABS_VOICE_ID, value.trim()).apply()
+        get() {
+            if (!prefs.getBoolean(KEY_MIGRATED_V13_MINI_VOICE, false)) {
+                prefs.edit()
+                    .putString(KEY_ELEVENLABS_VOICE_ID, DEFAULT_ELEVENLABS_VOICE)
+                    .putBoolean(KEY_MIGRATED_V13_MINI_VOICE, true)
+                    .apply()
+                return DEFAULT_ELEVENLABS_VOICE
+            }
+            return prefs.getString(KEY_ELEVENLABS_VOICE_ID, DEFAULT_ELEVENLABS_VOICE)?.trim()
+                .takeUnless { it.isNullOrEmpty() } ?: DEFAULT_ELEVENLABS_VOICE
+        }
+        set(value) {
+            prefs.edit()
+                .putString(KEY_ELEVENLABS_VOICE_ID, value.trim())
+                .putBoolean(KEY_MIGRATED_V13_MINI_VOICE, true)
+                .apply()
+        }
+
+    var dualBrainMode: Boolean
+        get() = prefs.getBoolean(KEY_DUAL_BRAIN, true)
+        set(value) = prefs.edit().putBoolean(KEY_DUAL_BRAIN, value).apply()
+
+    var whisperSttEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WHISPER_STT, true)
+        set(value) = prefs.edit().putBoolean(KEY_WHISPER_STT, value).apply()
 
     // Sarvam AI (India's native sweet Hindi girl TTS)
     var sarvamApiKey: String
@@ -329,6 +351,9 @@ class AppPreferences(private val context: Context) {
         private const val KEY_MIGRATED_V9_3D = "ui_v9_builtin_3d_migrated"
         private const val KEY_MIGRATED_V10_LAVENDER = "ui_v10_lavender_2d_migrated"
         private const val KEY_MIGRATED_V12_AURORA = "ui_v12_aurora_migrated"
+        private const val KEY_MIGRATED_V13_MINI_VOICE = "voice_v13_mini_migrated"
+        private const val KEY_DUAL_BRAIN = "ai_dual_brain_mode"
+        private const val KEY_WHISPER_STT = "voice_whisper_stt_enabled"
         private const val KEY_VRM_NAME = "vrm_model_name"
         private const val KEY_THEME = "app_theme"
         private const val KEY_MIGRATED_V4_LIGHT = "ui_v4_porcelain_migrated"
@@ -341,8 +366,8 @@ class AppPreferences(private val context: Context) {
         private const val KEY_CHARACTER = "character_id"
         private const val KEY_CONTINUOUS_VOICE = "continuous_voice_mode"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
-        // Default soft, warm, gentle ElevenLabs voice (user can swap anytime)
-        const val DEFAULT_ELEVENLABS_VOICE = "EXAVITQu4vr4xnSDxMaL"
+        // Default user-requested cute lively Hindi voice: Mini (ElevenLabs)
+        const val DEFAULT_ELEVENLABS_VOICE = "nUX4UWK0Tf1qh5zvFZWR"
         const val DEFAULT_NICKNAME_MIX = "Jaan, Sir ji, Mr., Dear, Boss"
         val DEFAULT_NICKNAME_LIST = listOf("Jaan", "Sir ji", "Mr.", "Dear", "Boss")
     }

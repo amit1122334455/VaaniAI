@@ -404,7 +404,9 @@ class VaaniAccessibilityService : AccessibilityService() {
 
         return runCatching {
             val targetW = 720
-            val scaled = if (rawBmp.width > targetW) {
+            val origW = rawBmp.width.coerceAtLeast(1)
+            val origH = rawBmp.height.coerceAtLeast(1)
+            val scaledBase = if (rawBmp.width > targetW) {
                 val ratio = targetW.toFloat() / rawBmp.width.toFloat()
                 val targetH = (rawBmp.height * ratio).toInt().coerceAtLeast(1)
                 Bitmap.createScaledBitmap(rawBmp, targetW, targetH, true).also {
@@ -413,17 +415,82 @@ class VaaniAccessibilityService : AccessibilityService() {
             } else {
                 rawBmp
             }
+            val scaled = scaledBase.copy(Bitmap.Config.ARGB_8888, true)
+            if (scaled !== scaledBase) scaledBase.recycle()
+
+            // Set-of-Marks (SoM): draw numbered [1], [2], [3]... badges onto clickable/editable icons
+            // so the AI vision model can tap ANY unlabeled icon precisely using tap_element(node_id=N)!
+            val marksNote = drawSetOfMarks(scaled, origW, origH)
+
             val baos = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.JPEG, 68, baos)
+            scaled.compress(Bitmap.CompressFormat.JPEG, 70, baos)
             val w = scaled.width
             val h = scaled.height
             scaled.recycle()
             val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-            Triple(true, b64, "Captured live screen ($w×$h, package=$pkg). Coordinates use percentage 0-100 from top-left (x_pct, y_pct).")
+            Triple(
+                true,
+                b64,
+                "Captured live Set-of-Marks screen ($w×$h, package=$pkg). Prefer tap_element(node_id=N) using visible numbered badges, or tap_at_percent(x_pct,y_pct).$marksNote"
+            )
         }.getOrElse { ex ->
             runCatching { rawBmp.recycle() }
             Triple(false, null, "Screenshot encode failed: ${ex.message}")
         }
+    }
+
+    private fun drawSetOfMarks(bmp: Bitmap, origW: Int, origH: Int): String {
+        val root = rootInActiveWindow ?: return ""
+        val scaleX = bmp.width.toFloat() / origW.toFloat()
+        val scaleY = bmp.height.toFloat() / origH.toFloat()
+        val canvas = android.graphics.Canvas(bmp)
+        val badgePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.argb(225, 6, 9, 19)
+            style = android.graphics.Paint.Style.FILL
+        }
+        val ringPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#22D3EE")
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        val txtPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.parseColor("#22D3EE")
+            textSize = 18f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+
+        clearNodeCache()
+        val rect = Rect()
+        val marks = StringBuilder()
+        var nextId = 1
+
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 18 || nextId > 36) return
+            if (!node.isVisibleToUser || node.isPassword) return
+            if (node.isClickable || node.isEditable) {
+                node.getBoundsInScreen(rect)
+                if (rect.width() >= 28 && rect.height() >= 28 && rect.right > 0 && rect.bottom > 0 && rect.left < origW && rect.top < origH) {
+                    val id = nextId++
+                    nodeCache[id] = node
+                    val cx = (rect.centerX() * scaleX).coerceIn(16f, bmp.width - 16f)
+                    val cy = (rect.centerY() * scaleY).coerceIn(16f, bmp.height - 16f)
+                    canvas.drawCircle(cx, cy, 13f, badgePaint)
+                    canvas.drawCircle(cx, cy, 13f, ringPaint)
+                    canvas.drawText(id.toString(), cx, cy + 6f, txtPaint)
+                    val lbl = (node.text?.toString()?.take(18) ?: node.contentDescription?.toString()?.take(18) ?: "").trim()
+                    if (lbl.isNotEmpty() && marks.length < 700) {
+                        marks.append(" [$id]=$lbl")
+                    }
+                }
+            }
+            for (i in 0 until node.childCount) {
+                walk(node.getChild(i), depth + 1)
+                if (nextId > 36) return
+            }
+        }
+        walk(root, 0)
+        return if (marks.isNotEmpty()) "\nMarks:$marks" else ""
     }
 
     // ─── Exact Percentage Coordinate Tap (Works on ANY Icon / Website Dot) ─

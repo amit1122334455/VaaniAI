@@ -88,6 +88,15 @@ class PhoneToolExecutor(
             "instagram_like_post" -> doubleTapScreen(50, 48)
             "instagram_next_reel" -> scrollScreen("down")
             "look_at_screen" -> lookAtScreen()
+            "in_app_search" -> run {
+                val svc = VaaniAccessibilityService.instance
+                    ?: return@run fail("in_app_search", "Screen Control OFF", "Enable Screen Control in Studio → Access first.")
+                val q = args.optString("query")
+                val payload = svc.inAppSearch(q)
+                val isOk = payload.optBoolean("ok", false)
+                if (isOk) delay(350L)
+                ToolExecutionResult("in_app_search", isOk, if (isOk) "Searched: $q" else "Search failed", payload.optString("message"), payload)
+            }
             "tap_at_percent" -> tapAtPercent(
                 xPct = args.optInt("x_pct", 50),
                 yPct = args.optInt("y_pct", 50),

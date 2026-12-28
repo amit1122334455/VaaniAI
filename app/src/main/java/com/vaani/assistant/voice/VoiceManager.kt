@@ -10,22 +10,33 @@ import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import com.vaani.assistant.data.model.AiProvider
 import com.vaani.assistant.data.model.AvatarEmotion
 import com.vaani.assistant.data.storage.AppPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 /**
- * Coordinates Android SpeechRecognizer (listening) and ExpressiveVoiceEngine (cute emotional TTS).
+ * Coordinates Groq Whisper HD Hindi/Hinglish STT (optional, zero ERROR_CLIENT drops),
+ * Android SpeechRecognizer fallback (live partial words), and ExpressiveVoiceEngine (cute TTS).
  */
 class VoiceManager(
     private val context: Context,
-    preferences: AppPreferences
+    private val preferences: AppPreferences
 ) {
     private var recognizer: SpeechRecognizer? = null
     private var currentLanguageCode = "hi-IN"
     private val expressiveEngine = ExpressiveVoiceEngine(context, preferences)
+    private val whisperStt = VaaniWhisperStt()
+    private val sttScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var whisperJob: Job? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var focusRequest: AudioFocusRequest? = null
     private var savedMusicVol: Int? = null
@@ -108,6 +119,49 @@ class VoiceManager(
     fun startListening(languageCode: String) {
         currentLanguageCode = languageCode
         stopSpeaking()
+        whisperJob?.cancel()
+        whisperStt.cancel()
+
+        val groqKey = preferences.getApiKey(AiProvider.GROQ)
+        if (preferences.whisperSttEnabled && groqKey.isNotBlank()) {
+            duckMediaForMic()
+            _partialText.value = "HD Hindi Mic…"
+            _rmsLevel.value = 0f
+            _isListening.value = true
+            whisperJob = sttScope.launch {
+                val res = whisperStt.recordAndTranscribe(groqKey, languageCode) { rms ->
+                    _rmsLevel.value = rms
+                }
+                _isListening.value = false
+                _rmsLevel.value = 0f
+                _partialText.value = ""
+                val text = res.getOrNull()?.trim().orEmpty()
+                if (text.isNotEmpty()) {
+                    val isVol = text.lowercase().let {
+                        it.contains("volume") || it.contains("awaaz") || it.contains("mute") ||
+                            it.contains("band") || it.contains("pause") || it.contains("stop")
+                    }
+                    restoreMediaAfterMic(skipVolumeRestore = isVol)
+                    onFinalResult?.invoke(text)
+                } else {
+                    val err = res.exceptionOrNull()?.message.orEmpty()
+                    restoreMediaAfterMic()
+                    if (err == "Cancelled") return@launch
+                    // Seamless fallback to Android SpeechRecognizer on network/HTTP error
+                    if (err.contains("HTTP", true) || err.contains("AudioRecord", true)) {
+                        startAndroidSpeechRecognizer(languageCode)
+                    } else {
+                        onError?.invoke(if (err.contains("No speech", true)) "Sunai nahi diya — phir se bolo." else err)
+                    }
+                }
+            }
+            return
+        }
+
+        startAndroidSpeechRecognizer(languageCode)
+    }
+
+    private fun startAndroidSpeechRecognizer(languageCode: String) {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
             onError?.invoke("Speech recognition is not available on this device.")
             return
@@ -141,6 +195,8 @@ class VoiceManager(
     }
 
     fun stopListening() {
+        whisperJob?.cancel()
+        whisperStt.cancel()
         runCatching { recognizer?.stopListening() }
         restoreMediaAfterMic()
         _isListening.value = false
@@ -161,6 +217,9 @@ class VoiceManager(
     }
 
     fun release() {
+        whisperJob?.cancel()
+        whisperStt.cancel()
+        sttScope.cancel()
         runCatching {
             recognizer?.destroy()
             recognizer = null

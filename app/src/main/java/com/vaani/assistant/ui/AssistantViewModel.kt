@@ -74,6 +74,8 @@ data class SettingsUiState(
     val bubbleStyle: BubbleStyle = BubbleStyle.LIQUID_ORB,
     val characterId: CharacterId = CharacterId.BHUMIKA,
     val continuousVoiceMode: Boolean = true,
+    val dualBrainMode: Boolean = true,
+    val whisperSttEnabled: Boolean = true,
     val onboardingDone: Boolean = false
 )
 
@@ -723,6 +725,16 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _settings.value = readSettings()
     }
 
+    fun setDualBrainMode(enabled: Boolean) {
+        prefs.dualBrainMode = enabled
+        _settings.value = readSettings()
+    }
+
+    fun setWhisperSttEnabled(enabled: Boolean) {
+        prefs.whisperSttEnabled = enabled
+        _settings.value = readSettings()
+    }
+
     private fun readSettings(): SettingsUiState {
         val provider = prefs.provider
         return SettingsUiState(
@@ -758,6 +770,8 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             bubbleStyle = prefs.bubbleStyle,
             characterId = prefs.characterId,
             continuousVoiceMode = prefs.continuousVoiceMode,
+            dualBrainMode = prefs.dualBrainMode,
+            whisperSttEnabled = prefs.whisperSttEnabled,
             onboardingDone = prefs.onboardingDone
         )
     }

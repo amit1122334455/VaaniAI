@@ -143,6 +143,7 @@ enum class GeminiVoice(val apiName: String, val label: String) {
 }
 
 enum class ElevenVoicePreset(val voiceId: String, val label: String) {
+    MINI("nUX4UWK0Tf1qh5zvFZWR", "Mini (Cute & Lively Hindi) ⭐"),
     SARAH("EXAVITQu4vr4xnSDxMaL", "Sarah (Soft & Shy)"),
     ARIA("9BWtsMINqrJLrRacOk9x", "Aria (Warm & Sweet)"),
     JESSICA("cgSgspJ2msm6clMCkdW9", "Jessica (Playful)"),

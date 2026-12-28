@@ -276,6 +276,13 @@ object ToolRegistry {
             )
         ),
         ToolSpec(
+            name = "in_app_search",
+            description = "Fast 1-step search inside the currently open app (YouTube, Flipkart, Instagram, Amazon, Chrome, WhatsApp, Settings). Automatically taps the Search icon if needed, types the query, and submits Enter.",
+            params = listOf(
+                ToolParam("query", "string", "Clean search query text (never include 'kholo' or 'search bar mein jao').", required = true)
+            )
+        ),
+        ToolSpec(
             name = "look_at_screen",
             description = "Take a live screenshot of the current screen so you can visually SEE unlabeled icons, 3-dot menus, website layouts, video controls, or custom buttons. Use this whenever read_screen does not show the icon/button you need."
         ),

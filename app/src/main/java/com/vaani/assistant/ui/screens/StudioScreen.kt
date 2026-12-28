@@ -138,7 +138,9 @@ fun StudioScreen(
     onSelectCharacter: (CharacterId) -> Unit = {},
     onContinuousModeChange: (Boolean) -> Unit = {},
     onSarvamKeyChange: (String) -> Unit = {},
-    onSelectSarvamVoice: (SarvamVoice) -> Unit = {}
+    onSelectSarvamVoice: (SarvamVoice) -> Unit = {},
+    onDualBrainModeChange: (Boolean) -> Unit = {},
+    onWhisperSttChange: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     var studioTab by remember { mutableIntStateOf(0) } // 0=Look, 1=Voice, 2=AI, 3=Access
@@ -353,6 +355,7 @@ fun StudioScreen(
                             onElevenLabsVoiceIdChange = onElevenLabsVoiceIdChange,
                             onLanguageChange = onLanguageChange,
                             onContinuousModeChange = onContinuousModeChange,
+                            onWhisperSttChange = onWhisperSttChange,
                             onWakeWordModeChange = onWakeWordModeChange,
                             onCutePersonalityChange = onCutePersonalityChange,
                             onAutoSpeakChange = onAutoSpeakChange,
@@ -377,7 +380,8 @@ fun StudioScreen(
                             onModelChange = onModelChange,
                             onAssistantNameChange = onAssistantNameChange,
                             onUserNameChange = onUserNameChange,
-                            onUserNicknameChange = onUserNicknameChange
+                            onUserNicknameChange = onUserNicknameChange,
+                            onDualBrainModeChange = onDualBrainModeChange
                         )
                         else -> StudioAccessTab(
                             permReadyCount = permReadyCount,
@@ -709,6 +713,7 @@ private fun StudioVoiceTab(
     onElevenLabsVoiceIdChange: (String) -> Unit,
     onLanguageChange: (VoiceLanguage) -> Unit,
     onContinuousModeChange: (Boolean) -> Unit,
+    onWhisperSttChange: (Boolean) -> Unit,
     onWakeWordModeChange: (Boolean) -> Unit,
     onCutePersonalityChange: (Boolean) -> Unit,
     onAutoSpeakChange: (Boolean) -> Unit,
@@ -874,6 +879,8 @@ private fun StudioVoiceTab(
         ) {
             InsetToggleRow("Hands-free continuous chat", "Auto-reopens mic after each reply", state.continuousVoiceMode, onContinuousModeChange)
             StudioInsetDivider()
+            InsetToggleRow("HD Hindi Mic (Groq Whisper)", "Sharper Hindi/Hinglish STT when Groq key saved", state.whisperSttEnabled, onWhisperSttChange)
+            StudioInsetDivider()
             InsetToggleRow("Wake word (\"Bhumika\")", "Say 'Bhumika' to wake live bubble (uses mic)", state.wakeWordMode, onWakeWordModeChange)
             StudioInsetDivider()
             InsetToggleRow("Sweet & shy mood", "Natural giggles, warmth & soft tone", state.cutePersonality, onCutePersonalityChange)
@@ -898,7 +905,8 @@ private fun StudioAiTab(
     onModelChange: (String) -> Unit,
     onAssistantNameChange: (String) -> Unit,
     onUserNameChange: (String) -> Unit,
-    onUserNicknameChange: (String) -> Unit
+    onUserNicknameChange: (String) -> Unit,
+    onDualBrainModeChange: (Boolean) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         StudioSectionHeader("AI Brain Provider")
@@ -949,16 +957,23 @@ private fun StudioAiTab(
                 colors = studioTextFieldColors()
             )
             if (state.provider == AiProvider.GEMINI) {
-                val quickModels = listOf("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-flash-latest")
+                val quickModels = listOf("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-flash-lite-latest")
                 ChipSection("Fast Gemini Models (Auto-fallback ON)", quickModels, quickModels.indexOf(state.model)) {
                     onModelChange(quickModels[it])
                 }
             } else if (state.provider == AiProvider.GROQ) {
-                val groqModels = listOf("qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b")
-                ChipSection("Top Groq Models (Vision + Auto-fallback)", groqModels, groqModels.indexOf(state.model)) {
+                val groqModels = listOf("llama-3.3-70b-versatile", "qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b")
+                ChipSection("Top Groq Models (Auto-fallback ON)", groqModels, groqModels.indexOf(state.model)) {
                     onModelChange(groqModels[it])
                 }
+            } else if (state.provider == AiProvider.OPENROUTER) {
+                val orModels = listOf("anthropic/claude-sonnet-4", "google/gemini-2.5-pro", "openai/gpt-4.1-mini", "google/gemini-2.0-flash-001")
+                ChipSection("Frontier OpenRouter Models", orModels, orModels.indexOf(state.model)) {
+                    onModelChange(orModels[it])
+                }
             }
+            StudioInsetDivider()
+            InsetToggleRow("Dual-Brain Orchestrator", "Fast Groq for quick tasks + Smart Gemini for vision/multi-step", state.dualBrainMode, onDualBrainModeChange)
         }
     }
 
