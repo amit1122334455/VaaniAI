@@ -202,15 +202,15 @@ class VoiceManager(
             val msg = when (error) {
                 SpeechRecognizer.ERROR_NO_MATCH -> "Sunai nahi diya — phir se bolo."
                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Awaaz detect nahi hui."
-                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Sunai nahi diya — mic busy tha."
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Mic busy tha — retry."
                 SpeechRecognizer.ERROR_AUDIO -> "Microphone audio error."
+                SpeechRecognizer.ERROR_CLIENT -> "Mic reset — retry."
                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Voice network error."
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission chahiye."
                 else -> "Sunai nahi diya — phir se bolo."
             }
-            if (error != SpeechRecognizer.ERROR_CLIENT) {
-                onError?.invoke(msg)
-            }
+            // ALWAYS notify caller (including ERROR_CLIENT!) so FloatingBubbleService never silently dies after open_app!
+            onError?.invoke(msg)
         }
 
         override fun onResults(results: Bundle?) {

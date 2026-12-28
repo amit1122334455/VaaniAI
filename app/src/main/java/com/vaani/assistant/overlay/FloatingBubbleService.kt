@@ -193,7 +193,7 @@ class FloatingBubbleService : Service() {
                 } else if (awaitingAutoListen) {
                     awaitingAutoListen = false
                     if (liveLoopActive && app.preferences.continuousVoiceMode && pendingConfirm == null) {
-                        delay(360L)
+                        delay(420L)
                         if (liveLoopActive && activeTaskJob?.isActive != true) {
                             startLiveListening()
                         }
@@ -202,6 +202,29 @@ class FloatingBubbleService : Service() {
                         LiveAgentOverlayController.hideHud(this@FloatingBubbleService)
                         setOrbState(OrbState.IDLE)
                     }
+                }
+            }
+        }
+
+        // Self-healing Mic Watchdog: if live mode is ON and mic somehow stalled after switching apps, auto-revive!
+        scope.launch {
+            var deadTicks = 0
+            while (true) {
+                delay(1200L)
+                val vm = voiceManager ?: continue
+                val shouldBeListening = liveLoopActive && !wakeStandby &&
+                    pendingConfirm == null &&
+                    activeTaskJob?.isActive != true &&
+                    !vm.isSpeaking.value &&
+                    !vm.isListening.value
+                if (shouldBeListening) {
+                    deadTicks++
+                    if (deadTicks >= 2) {
+                        deadTicks = 0
+                        startLiveListening()
+                    }
+                } else {
+                    deadTicks = 0
                 }
             }
         }
@@ -428,13 +451,15 @@ class FloatingBubbleService : Service() {
                     title = "Done ✓",
                     autoHideMs = if (liveLoopActive) 650L else 1000L
                 )
+                val openedApp = response.actions.any { it.toolName == "open_app" || it.toolName == "open_website" }
                 if (whisperNow) {
                     awaitingAutoListen = true
                     setOrbState(OrbState.SPEAKING)
                     val shortWord = listOf("Ho gaya.", "Done.", "Kar diya.").random()
                     voiceManager?.speak(shortWord, app.preferences.voiceLanguage.code, response.emotion)
                 } else if (liveLoopActive && pendingConfirm == null) {
-                    delay(360L)
+                    // Give launched apps (YouTube, WhatsApp, Instagram) time to settle so Android doesn't kill mic mid-transition!
+                    delay(if (openedApp) 920L else 420L)
                     if (liveLoopActive && activeTaskJob?.isActive != true) {
                         startLiveListening()
                     }

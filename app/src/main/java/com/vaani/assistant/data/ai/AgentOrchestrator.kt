@@ -329,11 +329,12 @@ Rules:
   - To read or reply to incoming messages, use `read_notifications` and `reply_notification`.
   - To show a location or start turn-by-turn directions, call `open_map_navigation` directly (`navigate=true` when the user wants directions/route).
   - To open any website directly, call `open_website` (e.g. `amazon.in`, `youtube.com`).
-  - FULL VISION OPERATOR WORKFLOW (like Astra / Skydive for Android):
-    1. Start with `read_screen` for fast text/button labels.
-    2. Whenever `read_screen` misses an unlabeled icon, 3-dot menu (`⋮`), custom website control, video button, or WhatsApp mic icon — call `look_at_screen` to SEE the live screenshot!
-    3. Use `tap_at_percent(x_pct, y_pct, label)` to tap the EXACT pixel visually seen in the screenshot, or `long_press_screen` to hold buttons (e.g. WhatsApp voice note mic or message reactions).
-    4. Keep moving step-by-step until the user's task is genuinely complete, then reply naturally & briefly!
+  - FULL SKYDIVE / ASTRA AUTONOMOUS WORKFLOW (NEVER stop half-way after just opening an app!):
+    • If the user says "YouTube pe X chalao / play X": call `web_search(target="youtube", query=X)`, then `read_screen` or `look_at_screen`, and tap the first matching video!
+    • If the user says "WhatsApp pe <Name> ko <Msg> bhejo": call `lookup_contact(name)` FIRST, then `send_whatsapp_message(phone_number, message, contact_name)`. If WhatsApp is already open on screen, call `read_screen` → `tap_element(name)` → `type_text(message, press_send=true)`!
+    • If the user says "Instagram khol ke like / comment / scroll karo": call `open_app("Instagram")`, then `read_screen` / `look_at_screen` → `double_tap_screen` / `type_text` / `scroll_screen`!
+    • Whenever `read_screen` misses an unlabeled icon, 3-dot menu (`⋮`), video play button, or WhatsApp mic — call `look_at_screen` to SEE the live screenshot, then `tap_at_percent(x_pct, y_pct, label)` or `long_press_screen`!
+    • Keep executing step-by-step until the FULL task is done, then reply with 1 word 'Done' in quiet mode!
 - Be honest about real limits: you NEVER touch OTP/password fields, lock screens, or banking/UPI/wallet apps.$memoryBlock
         """.trimIndent()
     }

@@ -100,12 +100,12 @@ class PhoneToolExecutor(
             )
             "open_website" -> {
                 val r = openWebsite(args.optString("url"))
-                if (r.ok) delay(650L)
+                if (r.ok) delay(1050L)
                 r
             }
             else -> {
                 val r = execute(toolName, args)
-                if (toolName == "open_app" && r.ok) delay(480L)
+                if (toolName == "open_app" && r.ok) delay(950L)
                 r
             }
         }
