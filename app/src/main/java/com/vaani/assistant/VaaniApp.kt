@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import com.vaani.assistant.data.storage.ActionTraceStore
 import com.vaani.assistant.data.storage.AppPreferences
 import com.vaani.assistant.data.storage.ChatStore
 import com.vaani.assistant.data.storage.MemoryStore
@@ -20,6 +21,8 @@ class VaaniApp : Application() {
         private set
     lateinit var memoryStore: MemoryStore
         private set
+    lateinit var actionTraceStore: ActionTraceStore
+        private set
     lateinit var toolExecutor: PhoneToolExecutor
         private set
 
@@ -30,6 +33,7 @@ class VaaniApp : Application() {
         chatStore = ChatStore(this)
         notesStore = NotesStore(this)
         memoryStore = MemoryStore(this)
+        actionTraceStore = ActionTraceStore(this)
         toolExecutor = PhoneToolExecutor(this, notesStore, memoryStore, preferences)
         createNotificationChannels()
     }

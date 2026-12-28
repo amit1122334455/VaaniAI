@@ -1145,6 +1145,11 @@ private fun StudioAiTab(
                 ChipSection("Frontier OpenRouter Models", orModels, orModels.indexOf(state.model)) {
                     onModelChange(orModels[it])
                 }
+            } else if (state.provider == AiProvider.DEEPSEEK) {
+                val dsModels = listOf("deepseek-chat", "deepseek-reasoner")
+                ChipSection("DeepSeek Models (Chat = Full Tools)", dsModels, dsModels.indexOf(state.model)) {
+                    onModelChange(dsModels[it])
+                }
             } else if (state.provider == AiProvider.CEREBRAS) {
                 val cbModels = listOf("llama-3.3-70b", "llama3.1-8b", "qwen-3-32b")
                 ChipSection("Ultra-Fast Cerebras Models (1,000+ tok/s)", cbModels, cbModels.indexOf(state.model)) {

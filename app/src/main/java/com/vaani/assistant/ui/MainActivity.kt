@@ -184,6 +184,7 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
     val messages by vm.messages.collectAsState()
     val notes by vm.notes.collectAsState()
     val memories by vm.memories.collectAsState()
+    val actionTraces by vm.actionTraces.collectAsState()
     val voicePhase by vm.voicePhase.collectAsState()
     val currentEmotion by vm.currentEmotion.collectAsState()
     val partialText by vm.voiceManager.partialText.collectAsState()
@@ -360,10 +361,12 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                     AppTab.MEMORY -> MemoryScreen(
                         notes = notes,
                         memories = memories,
+                        actionTraces = actionTraces,
                         onAddNote = vm::addManualNote,
                         onToggleNote = vm::toggleNoteDone,
                         onDeleteNote = vm::deleteNote,
-                        onDeleteMemory = vm::deleteMemory
+                        onDeleteMemory = vm::deleteMemory,
+                        onClearTraces = vm::clearActionTraces
                     )
                     AppTab.STUDIO -> StudioScreen(
                         state = settings,

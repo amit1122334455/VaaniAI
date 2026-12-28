@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Schedule
@@ -52,8 +53,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vaani.assistant.data.model.ActionTraceEntry
 import com.vaani.assistant.data.model.MemoryFact
 import com.vaani.assistant.data.model.NoteItem
+import com.vaani.assistant.data.storage.TraceLogFormatter
+import com.vaani.assistant.ui.components.StudioBadge
 import com.vaani.assistant.ui.components.StudioSegmentedBar
 import com.vaani.assistant.ui.components.springClickable
 import com.vaani.assistant.ui.components.studioCard
@@ -66,13 +70,15 @@ import java.util.Locale
 fun MemoryScreen(
     notes: List<NoteItem>,
     memories: List<MemoryFact>,
+    actionTraces: List<ActionTraceEntry> = emptyList(),
     onAddNote: (String) -> Unit,
     onToggleNote: (String) -> Unit,
     onDeleteNote: (String) -> Unit,
-    onDeleteMemory: (String) -> Unit
+    onDeleteMemory: (String) -> Unit,
+    onClearTraces: () -> Unit = {}
 ) {
     var newNote by remember { mutableStateOf("") }
-    var tabIndex by remember { mutableIntStateOf(0) } // 0 = Notes, 1 = Memory
+    var tabIndex by remember { mutableIntStateOf(0) } // 0 = Notes, 1 = Memory, 2 = Traces
 
     Column(
         modifier = Modifier
@@ -92,28 +98,35 @@ fun MemoryScreen(
         Spacer(Modifier.height(14.dp))
 
         // ─── Bento Metric Summary Row ───────────────────────────────────
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile(
                 count = notes.count { !it.isDone },
-                label = "Active Notes",
+                label = "Notes",
                 icon = Icons.Rounded.Description,
                 tint = VaaniColors.Cobalt,
                 modifier = Modifier.weight(1f)
             ) { tabIndex = 0 }
             MetricTile(
                 count = memories.size,
-                label = "Saved Facts",
+                label = "Facts",
                 icon = Icons.Rounded.Psychology,
                 tint = VaaniColors.DustyRed,
                 modifier = Modifier.weight(1f)
             ) { tabIndex = 1 }
+            MetricTile(
+                count = actionTraces.size,
+                label = "Traces",
+                icon = Icons.Rounded.History,
+                tint = VaaniColors.Sage,
+                modifier = Modifier.weight(1f)
+            ) { tabIndex = 2 }
         }
 
         Spacer(Modifier.height(14.dp))
 
         // ─── Animated Sliding Segmented Control ─────────────────────────
         StudioSegmentedBar(
-            items = listOf("Notes (${notes.size})", "Personal Memory (${memories.size})"),
+            items = listOf("Notes (${notes.size})", "Memory (${memories.size})", "Traces (${actionTraces.size})"),
             selectedIndex = tabIndex,
             onSelect = { tabIndex = it }
         )
@@ -231,7 +244,7 @@ fun MemoryScreen(
                         }
                     }
                 }
-            } else {
+            } else if (pane == 1) {
                 if (memories.isEmpty()) {
                     EmptyStudioCard(
                         icon = Icons.Rounded.AutoAwesome,
@@ -269,6 +282,109 @@ fun MemoryScreen(
                         }
                     }
                 }
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (actionTraces.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Last ${actionTraces.size} tool runs • secrets auto-redacted",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+                                color = VaaniColors.Muted
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(VaaniColors.DustyRedSoft)
+                                    .springClickable(onClick = onClearTraces)
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    "Clear Log",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
+                                    color = VaaniColors.DustyRed
+                                )
+                            }
+                        }
+                    }
+                    if (actionTraces.isEmpty()) {
+                        EmptyStudioCard(
+                            icon = Icons.Rounded.History,
+                            title = "No action traces yet",
+                            subtitle = "Every tool call, provider (Fast-Path, Gemini, Groq, DeepSeek), latency & pass/fail result is logged here."
+                        )
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 12.dp)
+                        ) {
+                            items(actionTraces, key = { it.id }) { trace ->
+                                val timeLabel = SimpleDateFormat("hh:mm:ss a", Locale.getDefault()).format(Date(trace.timestamp))
+                                val statusColor = if (trace.success) VaaniColors.Sage else VaaniColors.DustyRed
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .studioCard(cornerRadius = 16.dp, elevation = 5.dp)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(statusColor)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                trace.toolName,
+                                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = VaaniColors.Bone
+                                            )
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            StudioBadge(trace.providerLabel, tint = VaaniColors.Cobalt)
+                                            StudioBadge(TraceLogFormatter.formatLatency(trace.latencyMs), tint = statusColor)
+                                        }
+                                    }
+                                    if (trace.argsSummary.isNotBlank() && trace.argsSummary != "—") {
+                                        Text(
+                                            trace.argsSummary,
+                                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+                                            color = VaaniColors.Muted
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            trace.detail.ifBlank { if (trace.success) "OK" else "Failed" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = VaaniColors.Bone.copy(alpha = 0.85f),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            timeLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.sp),
+                                            color = VaaniColors.Muted
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -285,28 +401,33 @@ private fun MetricTile(
 ) {
     Row(
         modifier = modifier
-            .studioCard(cornerRadius = 20.dp, elevation = 8.dp)
+            .studioCard(cornerRadius = 18.dp, elevation = 6.dp)
             .springClickable(onClick = onClick)
-            .padding(14.dp),
+            .padding(horizontal = 10.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(32.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(tint.copy(alpha = if (VaaniColors.IsLight) 0.12f else 0.18f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(8.dp))
         Column {
             Text(
                 text = "$count",
-                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
                 color = VaaniColors.Bone
             )
-            Text(label, style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.1.sp), color = VaaniColors.Muted)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp, fontSize = 10.sp),
+                color = VaaniColors.Muted,
+                maxLines = 1
+            )
         }
     }
 }

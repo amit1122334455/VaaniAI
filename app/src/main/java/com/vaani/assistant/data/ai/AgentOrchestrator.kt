@@ -7,6 +7,7 @@ import com.vaani.assistant.data.model.MessageRole
 import com.vaani.assistant.data.model.PendingConfirmation
 import com.vaani.assistant.data.model.ToolActionRecord
 import com.vaani.assistant.data.model.VoiceLanguage
+import com.vaani.assistant.data.storage.ActionTraceStore
 import com.vaani.assistant.data.storage.AppPreferences
 import com.vaani.assistant.data.storage.MemoryStore
 import com.vaani.assistant.tools.OfflineCommandRouter
@@ -42,7 +43,8 @@ data class AgentResponse(
 class AgentOrchestrator(
     private val preferences: AppPreferences,
     private val memoryStore: MemoryStore,
-    private val toolExecutor: PhoneToolExecutor
+    private val toolExecutor: PhoneToolExecutor,
+    private val traceStore: ActionTraceStore? = null
 ) {
     private val client = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(5, 3, TimeUnit.MINUTES))
@@ -73,8 +75,20 @@ class AgentOrchestrator(
         }
 
         // Fast-path: instant (<40ms) execution for obvious phone & screen commands even when online!
+        val fastStartNs = System.nanoTime()
         val fastMatch = OfflineCommandRouter.tryHandle(cleanInput, toolExecutor)
         if (fastMatch != null) {
+            val elapsedMs = ((System.nanoTime() - fastStartNs) / 1_000_000L).coerceAtLeast(0L)
+            fastMatch.actions.forEach { act ->
+                traceStore?.record(
+                    providerLabel = "Fast-Path",
+                    toolName = act.toolName,
+                    argsJson = JSONObject().put("input", cleanInput.take(80)).toString(),
+                    latencyMs = elapsedMs,
+                    success = act.success,
+                    detail = act.detail
+                )
+            }
             return@withContext AgentResponse(
                 reply = if (quietMode && !fastMatch.speakReply) "Done" else fastMatch.reply,
                 actions = fastMatch.actions,
@@ -113,7 +127,8 @@ class AgentOrchestrator(
             //   • Fast Brain (Groq LPU / Cerebras) handles simple requests in <0.5s
             //   • Smart/Vision Brain (Gemini / OpenRouter) handles multi-step & Set-of-Marks screenshots!
             val fastReadyGroq = groqKey.isNotBlank() && !isOnCooldown(AiProvider.GROQ)
-            val useFastGroq = preferences.dualBrainMode && !isComplexAgentTask && fastReadyGroq && provider != AiProvider.OPENROUTER && provider != AiProvider.CEREBRAS
+            val useFastGroq = preferences.dualBrainMode && !isComplexAgentTask && fastReadyGroq &&
+                provider != AiProvider.OPENROUTER && provider != AiProvider.CEREBRAS && provider != AiProvider.DEEPSEEK
             val useSmartGemini = preferences.dualBrainMode && isComplexAgentTask && geminiKey.isNotBlank() && !geminiOnCooldown && provider == AiProvider.GROQ
 
             when {
@@ -275,6 +290,7 @@ class AgentOrchestrator(
             AiProvider.GROQ,
             AiProvider.CEREBRAS,
             AiProvider.GEMINI,
+            AiProvider.DEEPSEEK,
             AiProvider.OPENROUTER,
             AiProvider.MISTRAL,
             AiProvider.CUSTOM
@@ -491,7 +507,17 @@ Rules:
                 }
 
                 emitStep(onStepUpdate, describeToolStep(name, args))
+                val t0 = System.nanoTime()
                 val result = toolExecutor.executeSuspend(name, args)
+                val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+                traceStore?.record(
+                    providerLabel = AiProvider.GEMINI.displayName,
+                    toolName = name,
+                    argsJson = args.toString(),
+                    latencyMs = elapsedMs,
+                    success = result.ok,
+                    detail = result.message
+                )
                 actions.add(result.toActionRecord())
                 responseParts.put(
                     JSONObject().put(
@@ -568,14 +594,18 @@ Rules:
             provider.baseUrl
         }
 
+        val isDeepSeekReasoner = provider == AiProvider.DEEPSEEK && model.contains("reasoner", ignoreCase = true)
         repeat(20) {
             val bodyJson = JSONObject()
                 .put("model", model)
                 .put("messages", messages)
-                .put("tools", toolsArray)
-                .put("tool_choice", "auto")
-                .put("temperature", 0.5)
                 .put("max_tokens", 512)
+            if (!isDeepSeekReasoner) {
+                bodyJson
+                    .put("tools", toolsArray)
+                    .put("tool_choice", "auto")
+                    .put("temperature", 0.5)
+            }
 
             val responseJson = postJson(endpoint, bodyJson, headers)
             val choices = responseJson.optJSONArray("choices")
@@ -619,7 +649,17 @@ Rules:
                 }
 
                 emitStep(onStepUpdate, describeToolStep(name, args))
+                val t0 = System.nanoTime()
                 val result = toolExecutor.executeSuspend(name, args)
+                val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+                traceStore?.record(
+                    providerLabel = provider.displayName,
+                    toolName = name,
+                    argsJson = args.toString(),
+                    latencyMs = elapsedMs,
+                    success = result.ok,
+                    detail = result.message
+                )
                 actions.add(result.toActionRecord())
                 messages.put(
                     JSONObject()

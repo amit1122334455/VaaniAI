@@ -125,7 +125,7 @@ class FloatingBubbleService : Service() {
             return
         }
         val app = application as VaaniApp
-        orchestrator = AgentOrchestrator(app.preferences, app.memoryStore, app.toolExecutor)
+        orchestrator = AgentOrchestrator(app.preferences, app.memoryStore, app.toolExecutor, app.actionTraceStore)
         voiceManager = VoiceManager(this, app.preferences).also { vm ->
             vm.onFinalResult = { spoken ->
                 silenceMisses = 0

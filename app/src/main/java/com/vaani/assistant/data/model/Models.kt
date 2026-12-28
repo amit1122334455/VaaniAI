@@ -30,6 +30,13 @@ enum class AiProvider(
         keyHint = "sk-or-...",
         keyConsoleUrl = "openrouter.ai"
     ),
+    DEEPSEEK(
+        displayName = "DeepSeek",
+        defaultModel = "deepseek-chat",
+        baseUrl = "https://api.deepseek.com/v1/chat/completions",
+        keyHint = "sk-...",
+        keyConsoleUrl = "platform.deepseek.com"
+    ),
     CEREBRAS(
         displayName = "Cerebras",
         defaultModel = "llama-3.3-70b",
@@ -235,6 +242,17 @@ enum class MessageRole {
 data class ToolActionRecord(
     val toolName: String,
     val label: String,
+    val success: Boolean,
+    val detail: String
+)
+
+data class ActionTraceEntry(
+    val id: String = UUID.randomUUID().toString(),
+    val timestamp: Long = System.currentTimeMillis(),
+    val providerLabel: String,
+    val toolName: String,
+    val argsSummary: String,
+    val latencyMs: Long,
     val success: Boolean,
     val detail: String
 )

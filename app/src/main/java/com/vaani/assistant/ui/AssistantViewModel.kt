@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vaani.assistant.VaaniApp
 import com.vaani.assistant.data.ai.AgentOrchestrator
+import com.vaani.assistant.data.model.ActionTraceEntry
 import com.vaani.assistant.data.model.AiProvider
 import com.vaani.assistant.data.model.AppThemeId
 import com.vaani.assistant.data.model.AvatarEmotion
@@ -94,8 +95,9 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     private val chatStore = app.chatStore
     private val notesStore = app.notesStore
     private val memoryStore = app.memoryStore
+    private val actionTraceStore = app.actionTraceStore
     private val toolExecutor = app.toolExecutor
-    private val orchestrator = AgentOrchestrator(prefs, memoryStore, toolExecutor)
+    private val orchestrator = AgentOrchestrator(prefs, memoryStore, toolExecutor, actionTraceStore)
     val voiceManager = VoiceManager(application, prefs)
 
     private val _messages = MutableStateFlow(chatStore.loadMessages())
@@ -106,6 +108,9 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _memories = MutableStateFlow(memoryStore.loadFacts())
     val memories: StateFlow<List<MemoryFact>> = _memories.asStateFlow()
+
+    private val _actionTraces = MutableStateFlow(actionTraceStore.loadTraces())
+    val actionTraces: StateFlow<List<ActionTraceEntry>> = _actionTraces.asStateFlow()
 
     private val _isThinking = MutableStateFlow(false)
     val isThinking: StateFlow<Boolean> = _isThinking.asStateFlow()
@@ -307,6 +312,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun runQuickAction(actionId: String) {
         viewModelScope.launch {
+            val t0 = System.nanoTime()
             val res = withContext(Dispatchers.IO) {
                 when (actionId) {
                     "torch_on" -> toolExecutor.executeSuspend("set_flashlight", JSONObject().put("enabled", true))
@@ -318,6 +324,9 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
                     else -> null
                 }
             } ?: return@launch
+            val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+            actionTraceStore.record("Quick Action", res.toolName, JSONObject().put("id", actionId).toString(), elapsedMs, res.ok, res.message)
+            _actionTraces.value = actionTraceStore.loadTraces()
 
             val mood = if (res.ok) AvatarEmotion.HAPPY else AvatarEmotion.CURIOUS
             _currentEmotion.value = mood
@@ -453,7 +462,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _pendingConfirmation.value = null
         viewModelScope.launch {
             val args = runCatching { JSONObject(pending.argumentsJson) }.getOrDefault(JSONObject())
+            val t0 = System.nanoTime()
             val res = withContext(Dispatchers.IO) { toolExecutor.executeSuspend(pending.toolName, args) }
+            val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+            actionTraceStore.record("Confirmed", pending.toolName, args.toString(), elapsedMs, res.ok, res.message)
+            _actionTraces.value = actionTraceStore.loadTraces()
             val mood = if (res.ok) AvatarEmotion.HAPPY else AvatarEmotion.SAD
             _currentEmotion.value = mood
             val msg = ChatMessage(
@@ -493,6 +506,12 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     fun refreshLocalData() {
         _notes.value = notesStore.loadNotes()
         _memories.value = memoryStore.loadFacts()
+        _actionTraces.value = actionTraceStore.loadTraces()
+    }
+
+    fun clearActionTraces() {
+        actionTraceStore.clear()
+        _actionTraces.value = emptyList()
     }
 
     fun addManualNote(text: String) {
