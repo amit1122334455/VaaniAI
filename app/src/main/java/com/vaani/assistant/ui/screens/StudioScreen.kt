@@ -1199,7 +1199,7 @@ private fun StudioAiTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Optimization & Safety", badge = "v13.4", badgeTint = VaaniColors.Sage)
+        StudioSectionHeader("Optimization & Safety", badge = "v13.7", badgeTint = VaaniColors.Sage)
         Column(
             modifier = Modifier
                 .fillMaxWidth()

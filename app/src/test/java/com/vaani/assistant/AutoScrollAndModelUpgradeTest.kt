@@ -33,4 +33,15 @@ class AutoScrollAndModelUpgradeTest {
         assertEquals(ParsedIntent.Scroll("down"), OfflineCommandRouter.parseIntent("scroll down"))
         assertEquals(ParsedIntent.Scroll("up"), OfflineCommandRouter.parseIntent("scroll up"))
     }
+
+    @Test
+    fun hindiHomeAndBackNavigation_routeOfflineZeroApi() {
+        assertEquals(ParsedIntent.GlobalAction("home", "Home"), OfflineCommandRouter.parseIntent("होम स्क्रीन पर जाओ"))
+        assertEquals(ParsedIntent.GlobalAction("home", "Home"), OfflineCommandRouter.parseIntent("होम पर जाओ"))
+        assertEquals(ParsedIntent.GlobalAction("home", "Home"), OfflineCommandRouter.parseIntent("home screen par jao"))
+        assertEquals(ParsedIntent.GlobalAction("home", "Home"), OfflineCommandRouter.parseIntent("home pe jao"))
+        assertEquals(ParsedIntent.GlobalAction("back", "Back"), OfflineCommandRouter.parseIntent("वापस चले जाओ"))
+        assertEquals(ParsedIntent.GlobalAction("screenshot", "Screenshot"), OfflineCommandRouter.parseIntent("स्क्रीनशॉट लो"))
+        assertEquals(null, OfflineCommandRouter.parseIntent("home screen par wallpaper badlo"))
+    }
 }

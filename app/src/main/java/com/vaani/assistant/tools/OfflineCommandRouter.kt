@@ -173,12 +173,21 @@ object OfflineCommandRouter {
         // ─── 4. Navigation & Quick Screen Actions ───────────────────────
         val wantsBack = low in setOf(
             "go back", "back", "back jao", "back karo", "peeche jao", "piche jao",
-            "peeche", "piche", "वापस", "वापस जाओ", "बैक", "पीछे", "पीछे जाओ"
-        )
+            "peeche", "piche", "वापस", "वापस जाओ", "वापस चलो", "वापस चले जाओ",
+            "बैक", "बैक जाओ", "बैक करो", "पीछे", "पीछे जाओ", "पीछे चलो"
+        ) || (low.split(" ").size <= 5 && low.containsAny("go back", "back jao", "back karo", "peeche jao", "piche jao", "वापस जाओ", "वापस चलो", "वापस चले जाओ", "पीछे जाओ", "बैक जाओ"))
+
         val wantsHome = low in setOf(
-            "go home", "home", "home jao", "home screen", "bahar niklo", "होम", "होम स्क्रीन"
-        )
-        val wantsRecents = low.containsAny("recents", "recent apps", "recent kholo", "रीसेंट")
+            "go home", "home", "home jao", "home screen", "bahar niklo",
+            "home par jao", "home pe jao", "home screen par jao", "home screen pe jao",
+            "home screen kholo", "go to home", "go to home screen", "return home",
+            "होम", "होम स्क्रीन", "होम पर जाओ", "होम पे जाओ", "होम जाओ",
+            "होम स्क्रीन पर जाओ", "होम स्क्रीन पे जाओ", "होम स्क्रीन जाओ",
+            "होम स्क्रीन खोलो", "बाहर निकलो"
+        ) || (low.split(" ").size <= 6 && !low.containsAny("wallpaper", "setting", "widget", "icon", "वॉलपेपर", "सेटिंग", "आइकन") &&
+            low.containsAny("home screen par", "home screen pe", "go to home", "home par jao", "home pe jao", "होम स्क्रीन पर जाओ", "होम स्क्रीन पे जाओ", "होम पर जाओ", "होम पे जाओ"))
+
+        val wantsRecents = low.containsAny("recents", "recent apps", "recent kholo", "रीसेंट", "रीसेंट ऐप्स")
         val wantsScreenshot = low.containsAny("screenshot", "screen shot", "स्क्रीनशॉट", "स्क्रीन शॉट")
         val wantsLike = low in setOf(
             "like", "like post", "post like", "reel like", "video like", "double tap",

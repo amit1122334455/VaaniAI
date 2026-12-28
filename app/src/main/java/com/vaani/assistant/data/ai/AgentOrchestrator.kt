@@ -284,18 +284,16 @@ class AgentOrchestrator(
                     detail = msg.take(160)
                 )
                 val is429 = msg.contains("429") || msg.contains("RESOURCE_EXHAUSTED", true) || msg.contains("quota", true)
-                if (is429) {
-                    // Cool down Gemini for 45s so requests jump straight to next free pool without spamming dead retries!
-                    markCooldown(AiProvider.GEMINI, 45_000L)
-                    throw e
-                }
-                val retryable = msg.contains("503") || msg.contains("500") ||
+                val retryable = is429 || msg.contains("503") || msg.contains("500") ||
                     msg.contains("404") || msg.contains("not found", true) || msg.contains("overload", true)
                 if (!retryable) throw e
                 lastError = e
                 if (idx < candidates.lastIndex) {
-                    emitStep(onStepUpdate, "Switching model…")
-                    kotlinx.coroutines.delay(120L)
+                    emitStep(onStepUpdate, if (is429) "Gemini limit → trying lite…" else "Switching model…")
+                    kotlinx.coroutines.delay(if (is429) 180L else 120L)
+                } else if (is429) {
+                    // Only cool down Gemini after ALL Gemini models (incl. flash-lite) hit 429!
+                    markCooldown(AiProvider.GEMINI, 45_000L)
                 }
             }
         }
