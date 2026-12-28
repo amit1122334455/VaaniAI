@@ -368,7 +368,7 @@ Rules:
                 .put("tools", toolsArray)
                 .put(
                     "generationConfig",
-                    JSONObject().put("temperature", if (quietMode) 0.35 else 0.5).put("maxOutputTokens", if (quietMode) 256 else 450)
+                    JSONObject().put("temperature", if (quietMode) 0.35 else 0.5).put("maxOutputTokens", 512)
                 )
 
             val responseJson = postJson(endpoint, bodyJson, authHeaders)

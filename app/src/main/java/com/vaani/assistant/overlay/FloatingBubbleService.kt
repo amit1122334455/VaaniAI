@@ -1,5 +1,8 @@
 package com.vaani.assistant.overlay
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Notification
@@ -130,9 +133,15 @@ class FloatingBubbleService : Service() {
             vm.onError = { err ->
                 val isHardError = err.contains("permission", true) || err.contains("not available", true)
                 if (liveLoopActive && !isHardError) {
-                    // Stay continuously active until user says "stop" / taps × / taps orb!
+                    // Exponential-gentle cooldown so SpeechRecognizer never thrashes into ERROR_RECOGNIZER_BUSY!
+                    silenceMisses = (silenceMisses + 1).coerceAtMost(5)
+                    val waitMs = when {
+                        err.contains("busy", true) -> 900L
+                        err.contains("audio", true) -> 850L
+                        else -> (380L + silenceMisses * 140L).coerceAtMost(1150L)
+                    }
                     scope.launch {
-                        delay(300L)
+                        delay(waitMs)
                         if (liveLoopActive && activeTaskJob?.isActive != true && !vm.isSpeaking.value) {
                             if (!wakeStandby) {
                                 setOrbState(OrbState.LISTENING)
@@ -354,10 +363,9 @@ class FloatingBubbleService : Service() {
                 isOffline = response.isOffline,
                 isError = response.isError
             )
-            // Never pollute chat history with temporary API errors so next turn stays clean!
-            if (!response.isError) {
-                app.chatStore.saveMessages(updatedHistory + botMsg)
-            }
+            // Always log result (including real error text!) so user can inspect in app;
+            // AgentOrchestrator already excludes isError messages from LLM history!
+            app.chatStore.saveMessages(updatedHistory + botMsg)
 
             if (response.pendingConfirmation != null) {
                 val pending = response.pendingConfirmation
@@ -522,15 +530,25 @@ class FloatingBubbleService : Service() {
             .addAction(0, "Stop", stopIntent)
             .setOngoing(true)
             .build()
-        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        val hasMic = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        val fgsSpecial = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-        } else {
-            0
-        }
+        } else 0
+        val fgsWithMic = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && hasMic) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        } else fgsSpecial
+
         runCatching {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsWithMic)
         }.onFailure {
-            runCatching { startForeground(NOTIFICATION_ID, notification) }
+            runCatching {
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsSpecial)
+            }.onFailure {
+                runCatching { startForeground(NOTIFICATION_ID, notification) }
+            }
         }
     }
 

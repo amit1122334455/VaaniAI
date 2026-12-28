@@ -232,18 +232,36 @@ object OfflineCommandRouter {
             return OfflineMatch(res.message, listOf(res.toActionRecord()))
         }
 
-        // ─── Open App (smart aliases + Hindi/Hinglish!) ─────────────────
-        val openPrefix = Regex("^(?:open|launch|start|kholo|chalu)\\s+([a-z0-9 .'_-]+)$").find(low)
-        val openSuffix = Regex("^([a-z0-9 .'_-]+?)\\s+(?:kholo|khol|khol do|open karo|open|chalu karo|chalu|lagao|खोलो|खोल दो)$").find(low)
+        // ─── Open App (smart English + Hinglish + Devanagari Hindi!) ────
+        val openPrefix = Regex("^(?:open|launch|start|kholo|chalu|खोलो|ओपन)\\s+([a-z0-9\\u0900-\\u097F .'_-]+)$").find(low)
+        val openSuffix = Regex("^([a-z0-9\\u0900-\\u097F .'_-]+?)\\s+(?:kholo|khol|khol do|open karo|open|chalu karo|chalu|lagao|खोलो|खोल दो|खोल|ओपन करो|चालू करो|लगाओ)$").find(low)
         val rawApp = openPrefix?.groupValues?.get(1)?.trim() ?: openSuffix?.groupValues?.get(1)?.trim()
         if (!rawApp.isNullOrEmpty() && !rawApp.containsAny("google search", "youtube search", "http", "search") && rawApp.split(" ").size <= 3) {
             val appName = when (rawApp) {
-                "insta", "ig" -> "instagram"
-                "wp", "wa", "what's app", "whats app" -> "whatsapp"
-                "yt" -> "youtube"
-                "fb" -> "facebook"
-                "gm", "maps" -> "maps"
-                "cam", "selfie" -> "camera"
+                "insta", "ig", "इंस्टाग्राम", "इंस्टा", "इन्स्टाग्राम" -> "instagram"
+                "wp", "wa", "what's app", "whats app", "व्हाट्सएप", "व्हाट्स ऐप", "वाट्सएप", "व्हाट्सऐप" -> "whatsapp"
+                "yt", "यूट्यूब", "यू ट्यूब", "यूटुब" -> "youtube"
+                "fb", "फेसबुक", "फ़ेसबुक" -> "facebook"
+                "gm", "maps", "मैप", "मैप्स", "गूगल मैप", "गूगल मैप्स" -> "maps"
+                "cam", "selfie", "कैमरा", "सेल्फी" -> "camera"
+                "गैलरी", "फ़ोटो", "फोटो", "फ़ोटोज़", "फोटोज" -> "photos"
+                "क्रोम", "गूगल क्रोम" -> "chrome"
+                "गूगल" -> "google"
+                "स्पॉटिफाई", "स्पॉटीफाई" -> "spotify"
+                "टेलीग्राम" -> "telegram"
+                "स्नैपचैट" -> "snapchat"
+                "जीमेल" -> "gmail"
+                "सेटिंग", "सेटिंग्स" -> "settings"
+                "कैलकुलेटर" -> "calculator"
+                "कैलेंडर" -> "calendar"
+                "फोन", "फ़ोन", "डायलर", "कॉल" -> "phone"
+                "मैसेज", "मैसेजेस", "एसएमएस" -> "messages"
+                "प्ले स्टोर", "प्लेस्टोर" -> "play store"
+                "अमेज़न", "अमेज़ॉन", "अमज़न" -> "amazon"
+                "फ्लिपकार्ट", "फ़्लिपकार्ट" -> "flipkart"
+                "ज़ोमैटो", "जोमैटो" -> "zomato"
+                "स्विगी" -> "swiggy"
+                "बीजीएमआई", "पबजी" -> "bgmi"
                 else -> rawApp
             }
             val res = executor.execute("open_app", JSONObject().put("app_name", appName))
