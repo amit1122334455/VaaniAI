@@ -34,7 +34,8 @@ data class AgentResponse(
     val emotion: AvatarEmotion = AvatarEmotion.HAPPY,
     val pendingConfirmation: PendingConfirmation? = null,
     val isOffline: Boolean = false,
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val shortErrorLabel: String? = null
 )
 
 class AgentOrchestrator(
@@ -62,11 +63,11 @@ class AgentOrchestrator(
             return@withContext AgentResponse("Boliye, main sun raha hoon.")
         }
 
-        // Fast-path: instant (<50ms) execution for obvious phone commands even when online!
+        // Fast-path: instant (<40ms) execution for obvious phone & screen commands even when online!
         val fastMatch = OfflineCommandRouter.tryHandle(cleanInput, toolExecutor)
         if (fastMatch != null) {
             return@withContext AgentResponse(
-                reply = if (quietMode) "Done" else fastMatch.reply,
+                reply = if (quietMode && !fastMatch.speakReply) "Done" else fastMatch.reply,
                 actions = fastMatch.actions,
                 emotion = AvatarEmotion.HAPPY,
                 isOffline = false
@@ -76,8 +77,10 @@ class AgentOrchestrator(
         // If no API key is configured, return helpful setup note.
         if (!preferences.hasActiveApiKey) {
             return@withContext AgentResponse(
-                reply = "API key abhi set nahi hai. Basic offline commands (flashlight, battery, volume, alarm, timer, open app, math, note) abhi bhi chalenge! Full AI brain ke liye Settings mein Gemini / Groq / OpenRouter key add karo.",
-                isOffline = true
+                reply = "API key set nahi hai. Basic offline commands abhi bhi chalenge! Full AI ke liye Studio → AI mein key daalo.",
+                isOffline = true,
+                isError = true,
+                shortErrorLabel = "No API Key"
             )
         }
 
@@ -87,36 +90,112 @@ class AgentOrchestrator(
 
         val result = try {
             when (provider) {
-                AiProvider.GEMINI -> runGeminiLoop(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
+                AiProvider.GEMINI -> runGeminiWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
                 AiProvider.GROQ, AiProvider.OPENROUTER -> runOpenAiLoop(provider, cleanInput, history, apiKey, model, onStepUpdate, quietMode)
             }
         } catch (e: IOException) {
-            // Network down → graceful offline fallback
             val offline = OfflineCommandRouter.tryHandle(cleanInput, toolExecutor)
             if (offline != null) {
                 AgentResponse(
-                    reply = "${offline.reply} (Offline mode)",
+                    reply = if (quietMode && !offline.speakReply) "Done" else offline.reply,
                     actions = offline.actions,
                     emotion = AvatarEmotion.HAPPY,
                     isOffline = true
                 )
             } else {
                 AgentResponse(
-                    reply = "Internet connection issue lag raha hai. Offline commands jaise flashlight, alarm, volume, open app phir bhi chalenge.",
+                    reply = "Internet slow ya band hai. Basic phone commands abhi bhi chalenge.",
                     emotion = AvatarEmotion.SAD,
                     isOffline = true,
-                    isError = true
+                    isError = true,
+                    shortErrorLabel = "No Internet"
                 )
             }
         } catch (e: Exception) {
-            AgentResponse(
-                reply = "AI error: ${e.message ?: "Unexpected failure"}. Settings mein API key aur model name check karo.",
-                emotion = AvatarEmotion.SAD,
-                isError = true
-            )
+            // Automatic cross-provider failover if Gemini hit quota/limit & user saved a Groq/OpenRouter key!
+            val backupRes = tryCrossProviderFallback(provider, cleanInput, history, onStepUpdate, quietMode)
+            if (backupRes != null) {
+                backupRes
+            } else {
+                val msg = e.message ?: "API error"
+                val shortLabel = when {
+                    msg.contains("429") || msg.contains("quota", true) || msg.contains("rate", true) -> "Rate limit (429)"
+                    msg.contains("401") || msg.contains("403") || msg.contains("API key", true) -> "Invalid API key"
+                    msg.contains("404") || msg.contains("not found", true) -> "Model not found"
+                    msg.contains("503") || msg.contains("500") || msg.contains("overload", true) -> "Server busy"
+                    else -> "API error"
+                }
+                AgentResponse(
+                    reply = "$shortLabel — ${msg.take(120)}",
+                    emotion = AvatarEmotion.SAD,
+                    isError = true,
+                    shortErrorLabel = shortLabel
+                )
+            }
         }
         val parsed = EmotionParser.parse(result.reply)
         return@withContext result.copy(reply = parsed.cleanText, emotion = parsed.emotion)
+    }
+
+    private suspend fun runGeminiWithFallback(
+        userText: String,
+        history: List<ChatMessage>,
+        apiKey: String,
+        primaryModel: String,
+        onStepUpdate: ((String) -> Unit)?,
+        quietMode: Boolean
+    ): AgentResponse {
+        val candidates = listOf(
+            primaryModel,
+            "gemini-flash-lite-latest",
+            "gemini-flash-latest",
+            "gemini-3.5-flash-lite",
+            "gemini-3.6-flash",
+            "gemini-3.1-flash-lite"
+        ).filter { it.isNotBlank() }.distinct()
+
+        var lastError: Exception? = null
+        for ((idx, modelId) in candidates.withIndex()) {
+            try {
+                return runGeminiLoop(userText, history, apiKey, modelId, onStepUpdate, quietMode)
+            } catch (e: IOException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = e.message.orEmpty()
+                val retryable = msg.contains("429") || msg.contains("503") || msg.contains("500") ||
+                    msg.contains("404") || msg.contains("not found", true) || msg.contains("overload", true) ||
+                    msg.contains("RESOURCE_EXHAUSTED", true) || msg.contains("quota", true) ||
+                    msg.contains("INVALID_ARGUMENT", true)
+                if (!retryable) throw e
+                lastError = e
+                if (idx < candidates.lastIndex) {
+                    onStepUpdate?.invoke("Switching model…")
+                    kotlinx.coroutines.delay(if (msg.contains("429")) 550L else 250L)
+                }
+            }
+        }
+        throw lastError ?: IllegalStateException("All Gemini models unavailable right now.")
+    }
+
+    private suspend fun tryCrossProviderFallback(
+        failedProvider: AiProvider,
+        userText: String,
+        history: List<ChatMessage>,
+        onStepUpdate: ((String) -> Unit)?,
+        quietMode: Boolean
+    ): AgentResponse? {
+        for (alt in listOf(AiProvider.GROQ, AiProvider.OPENROUTER)) {
+            if (alt == failedProvider) continue
+            val altKey = preferences.getApiKey(alt)
+            if (altKey.isBlank()) continue
+            val altModel = preferences.getModel(alt)
+            val ok = runCatching {
+                onStepUpdate?.invoke("Using ${alt.displayName} backup…")
+                runOpenAiLoop(alt, userText, history, altKey, altModel, onStepUpdate, quietMode)
+            }.getOrNull()
+            if (ok != null) return ok
+        }
+        return null
     }
 
     private fun buildSystemPrompt(quietMode: Boolean = false): String {
@@ -167,7 +246,7 @@ Personality, Emotional Intelligence & Human Vibe:
         }
 
         val quietBlock = if (quietMode) {
-            "\n\nLIVE OVERLAY QUIET MODE:\n- When you perform phone/app/website actions, DO NOT narrate or recap the steps you took. Reply with just 1-3 words (e.g. 'Done', 'Kar diya', 'Ho gaya')!\n- Speak warmly & naturally ONLY when the user is casually chatting or asking a question."
+            "\n\nLIVE OVERLAY QUIET MODE:\n- Execute phone/app/website actions immediately without arguing, lecturing, or narrating steps.\n- When a task is completed, reply with ONLY 1 word: 'Done'. Do NOT say 'haan maine kar diya' every time!\n- Only give a brief natural answer when the user asks a real question or casually chats."
         } else ""
 
         return """
@@ -212,8 +291,7 @@ Rules:
         quietMode: Boolean = false
     ): AgentResponse {
         val contents = JSONArray()
-        for (msg in history.takeLast(if (quietMode) 6 else 10)) {
-            if (msg.isError || msg.text.isBlank()) continue
+        for (msg in history.filter { !it.isError && it.text.isNotBlank() }.takeLast(if (quietMode) 4 else 8)) {
             contents.put(
                 JSONObject()
                     .put("role", if (msg.role == MessageRole.USER) "user" else "model")
@@ -312,13 +390,13 @@ Rules:
                 )
                 result.visionImageBase64?.let { b64 -> visionImages.add(b64) }
             }
-            contents.put(JSONObject().put("role", "user").put("parts", responseParts))
+            // Merge functionResponse + any live screenshot into ONE single user turn (avoids strict role-order HTTP 400!)
             if (visionImages.isNotEmpty()) {
-                val imgParts = JSONArray().put(
+                responseParts.put(
                     JSONObject().put("text", "Live screenshot from look_at_screen. Coordinates are percent (0-100) from top-left (x_pct, y_pct).")
                 )
                 visionImages.forEach { b64 ->
-                    imgParts.put(
+                    responseParts.put(
                         JSONObject().put(
                             "inlineData",
                             JSONObject()
@@ -327,8 +405,8 @@ Rules:
                         )
                     )
                 }
-                contents.put(JSONObject().put("role", "user").put("parts", imgParts))
             }
+            contents.put(JSONObject().put("role", "user").put("parts", responseParts))
         }
 
         val fallback = if (actions.isNotEmpty()) {
@@ -352,8 +430,7 @@ Rules:
     ): AgentResponse {
         val messages = JSONArray()
         messages.put(JSONObject().put("role", "system").put("content", buildSystemPrompt(quietMode)))
-        for (msg in history.takeLast(if (quietMode) 6 else 10)) {
-            if (msg.isError || msg.text.isBlank()) continue
+        for (msg in history.filter { !it.isError && it.text.isNotBlank() }.takeLast(if (quietMode) 4 else 8)) {
             messages.put(
                 JSONObject()
                     .put("role", if (msg.role == MessageRole.USER) "user" else "assistant")

@@ -85,6 +85,7 @@ class FloatingBubbleService : Service() {
     private var wakeStandby = false
     private var awaitingAutoListen = false
     private var silenceMisses = 0
+    private var quietTaskCounter = 0
     private var pendingConfirm: PendingConfirmation? = null
 
     private fun extractWakeCommand(raw: String): Pair<Boolean, String> {
@@ -353,7 +354,10 @@ class FloatingBubbleService : Service() {
                 isOffline = response.isOffline,
                 isError = response.isError
             )
-            app.chatStore.saveMessages(updatedHistory + botMsg)
+            // Never pollute chat history with temporary API errors so next turn stays clean!
+            if (!response.isError) {
+                app.chatStore.saveMessages(updatedHistory + botMsg)
+            }
 
             if (response.pendingConfirmation != null) {
                 val pending = response.pendingConfirmation
@@ -366,23 +370,49 @@ class FloatingBubbleService : Service() {
                     onConfirm = { confirmPendingLive(pending) },
                     onCancel = { cancelPendingLive() }
                 )
-                if (app.preferences.autoSpeak) {
-                    voiceManager?.speak(pending.title, app.preferences.voiceLanguage.code, response.emotion)
+                return@launch
+            }
+
+            // If API error: show concise HUD pill only (NEVER ramble "AI error check settings" out loud!)
+            if (response.isError) {
+                LiveAgentOverlayController.showHud(
+                    context = this@FloatingBubbleService,
+                    mode = HudMode.ERROR,
+                    title = response.shortErrorLabel ?: "Error",
+                    autoHideMs = 1900L
+                )
+                if (liveLoopActive && pendingConfirm == null) {
+                    delay(850L)
+                    if (liveLoopActive && activeTaskJob?.isActive != true) {
+                        startLiveListening()
+                    }
+                } else {
+                    LiveAgentOverlayController.setGlowActive(this@FloatingBubbleService, false)
+                    setOrbState(OrbState.IDLE)
                 }
                 return@launch
             }
 
-            val isQuickActionDone = response.actions.isNotEmpty() && !response.isError && response.reply.length <= 42
-            if (isQuickActionDone) {
+            // Pure action completed: SILENT 4 out of 5 times — only whisper "Ho gaya" occasionally!
+            val isInfoAction = response.actions.any {
+                it.toolName == "get_device_status" || it.toolName == "read_notifications" || it.toolName == "calculate"
+            }
+            if (response.actions.isNotEmpty() && !isInfoAction) {
+                quietTaskCounter++
+                val whisperNow = (quietTaskCounter % 5 == 0) && app.preferences.autoSpeak
                 LiveAgentOverlayController.showHud(
                     context = this@FloatingBubbleService,
                     mode = HudMode.DONE,
                     title = "Done ✓",
-                    autoHideMs = if (liveLoopActive) 700L else 1100L
+                    autoHideMs = if (liveLoopActive) 650L else 1000L
                 )
-                if (liveLoopActive && pendingConfirm == null) {
-                    // Always stay active & listening for the next voice command until user stops!
-                    delay(480L)
+                if (whisperNow) {
+                    awaitingAutoListen = true
+                    setOrbState(OrbState.SPEAKING)
+                    val shortWord = listOf("Ho gaya.", "Done.", "Kar diya.").random()
+                    voiceManager?.speak(shortWord, app.preferences.voiceLanguage.code, response.emotion)
+                } else if (liveLoopActive && pendingConfirm == null) {
+                    delay(360L)
                     if (liveLoopActive && activeTaskJob?.isActive != true) {
                         startLiveListening()
                     }
@@ -395,9 +425,9 @@ class FloatingBubbleService : Service() {
 
             LiveAgentOverlayController.showHud(
                 context = this@FloatingBubbleService,
-                mode = if (response.isError) HudMode.ERROR else HudMode.SPEAKING,
-                title = if (response.isError) "Error" else response.reply.take(28),
-                autoHideMs = if (!app.preferences.autoSpeak) 2400L else 0L,
+                mode = HudMode.SPEAKING,
+                title = response.reply.take(30),
+                autoHideMs = if (!app.preferences.autoSpeak) 2200L else 0L,
                 onStop = { stopLiveSession(silent = true) }
             )
 

@@ -933,6 +933,12 @@ private fun StudioAiTab(
                 shape = RoundedCornerShape(14.dp),
                 colors = studioTextFieldColors()
             )
+            if (state.provider == AiProvider.GEMINI) {
+                val quickModels = listOf("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-flash-latest")
+                ChipSection("Fast Gemini Models (Auto-fallback ON)", quickModels, quickModels.indexOf(state.model)) {
+                    onModelChange(quickModels[it])
+                }
+            }
         }
     }
 
