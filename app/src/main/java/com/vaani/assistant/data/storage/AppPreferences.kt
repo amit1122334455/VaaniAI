@@ -46,6 +46,10 @@ class AppPreferences(private val context: Context) {
             prefs.edit().putString("model_${provider.name}", provider.defaultModel).apply()
             return provider.defaultModel
         }
+        if (provider == AiProvider.OPENROUTER && saved == "google/gemini-2.0-flash-001") {
+            prefs.edit().putString("model_${provider.name}", provider.defaultModel).apply()
+            return provider.defaultModel
+        }
         return saved
     }
 

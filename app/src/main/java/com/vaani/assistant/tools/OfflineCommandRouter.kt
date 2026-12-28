@@ -20,6 +20,8 @@ sealed class ParsedIntent {
     data object NotificationPanel : ParsedIntent()
     data object QuickSettings : ParsedIntent()
     data class Scroll(val direction: String) : ParsedIntent()
+    data class AutoScroll(val direction: String) : ParsedIntent()
+    data object StopAutoScroll : ParsedIntent()
     data class Swipe(val direction: String) : ParsedIntent()
     data class GlobalAction(val action: String, val label: String) : ParsedIntent()
     data object Like : ParsedIntent()
@@ -120,6 +122,31 @@ object OfflineCommandRouter {
 
         if (wantsAnswerCall) return ParsedIntent.AnswerCall
         if (wantsEndCall) return ParsedIntent.EndCall
+
+        // ─── 2b. Stop Continuous Auto-Scroll ("ruko", "stop scrolling", "bas") ──
+        val wantsStopScroll = rawNorm in setOf(
+            "ruk", "ruko", "ruk jao", "stop", "stop scroll", "stop scrolling",
+            "scroll stop", "scroll roko", "auto scroll band", "auto scroll stop",
+            "bas", "bas karo", "band karo scroll",
+            "रुक", "रुको", "रुक जाओ", "स्टॉप", "बस", "बस करो", "स्क्रॉल रोको"
+        ) || low in setOf(
+            "ruk", "ruko", "ruk jao", "stop", "stop scroll", "stop scrolling",
+            "scroll stop", "scroll roko", "bas", "रुक", "रुको", "रुक जाओ", "स्टॉप", "बस"
+        )
+        if (wantsStopScroll) return ParsedIntent.StopAutoScroll
+
+        // ─── 2c. Continuous Smooth Auto-Scroll ("dheere dheere scroll karo") ──
+        val wantsAutoScroll = low.containsAny(
+            "auto scroll", "autoscroll", "continuous scroll", "keep scrolling",
+            "scroll karte raho", "dheere dheere scroll", "dhire dhire scroll",
+            "slowly scroll", "slow scroll", "niche chalte raho", "neeche chalte raho",
+            "upar chalte raho", "uper chalte raho",
+            "ऑटो स्क्रॉल", "धीरे धीरे स्क्रॉल", "स्क्रॉल करते रहो", "नीचे चलते रहो"
+        ) || (low.containsAny("scroll", "स्क्रॉल", "स्क्रोल") && low.containsAny("karte raho", "karti raho", "lagatar", "chalte raho", "dheere", "dhire", "slow", "करते रहो", "लगातार", "धीरे"))
+        if (wantsAutoScroll) {
+            val dir = if (low.containsAny("up", "upar", "uper", "ऊपर")) "up" else "down"
+            return ParsedIntent.AutoScroll(dir)
+        }
 
         // ─── 3. Explicit Left / Right Scroll & Swipe (BEFORE generic up/down/scroll!) ──
         val wantsSwipeLeft = low.containsAny(
@@ -503,6 +530,24 @@ object OfflineCommandRouter {
                     return OfflineMatch(if (ok) "Done." else "Swipe failed.", listOf(ToolActionRecord("scroll_screen", "Swipe ${intent.direction}", ok, "Shizuku swipe")))
                 }
                 a11yOffResult("Swipe ${intent.direction.replaceFirstChar { it.uppercase() }}")
+            }
+            ParsedIntent.StopAutoScroll -> {
+                if (a11y == null) return null
+                val stopped = a11y.stopAutoScroll()
+                if (stopped) {
+                    OfflineMatch("Ruk gayi.", listOf(ToolActionRecord("scroll_screen", "Stop Scroll", true, "Auto-scroll stopped.")))
+                } else {
+                    OfflineMatch("Paused.", listOf(ToolActionRecord("scroll_screen", "Stop", true, "Stopped.")))
+                }
+            }
+            is ParsedIntent.AutoScroll -> {
+                if (a11y == null) return a11yOffResult("Auto Scroll")
+                val j = a11y.startAutoScroll(intent.direction)
+                OfflineMatch(
+                    "Dheere dheere scroll shuru. 'Ruko' bolna jab band karna ho.",
+                    listOf(ToolActionRecord("scroll_screen", "Auto Scroll ${intent.direction}", j.optBoolean("ok"), j.optString("message"))),
+                    speakReply = true
+                )
             }
             is ParsedIntent.Scroll -> {
                 if (a11y != null) {

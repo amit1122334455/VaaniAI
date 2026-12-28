@@ -59,6 +59,8 @@ class AgentOrchestrator(
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val providerCooldownUntilMs = java.util.concurrent.ConcurrentHashMap<AiProvider, Long>()
+    @Volatile
+    private var lastFastestProvider: AiProvider? = null
 
     private fun isOnCooldown(p: AiProvider): Boolean =
         System.currentTimeMillis() < (providerCooldownUntilMs[p] ?: 0L)
@@ -181,6 +183,7 @@ class AgentOrchestrator(
                 }
                 provider == AiProvider.GEMINI -> runGeminiWithFallback(safeInput, history, apiKey, model, onStepUpdate, quietMode)
                 provider == AiProvider.GROQ -> runGroqWithFallback(safeInput, history, apiKey, model, onStepUpdate, quietMode)
+                provider == AiProvider.OPENROUTER -> runOpenRouterWithFallback(safeInput, history, apiKey, model, onStepUpdate, quietMode)
                 else -> runOpenAiLoop(provider, safeInput, history, apiKey, model, onStepUpdate, quietMode)
             }
         } catch (e: IOException) {
@@ -313,6 +316,47 @@ class AgentOrchestrator(
         throw lastError ?: IllegalStateException("All Groq models unavailable right now.")
     }
 
+    private suspend fun runOpenRouterWithFallback(
+        userText: String,
+        history: List<ChatMessage>,
+        apiKey: String,
+        primaryModel: String,
+        onStepUpdate: ((String) -> Unit)?,
+        quietMode: Boolean
+    ): AgentResponse {
+        // Verified live OpenRouter free phone-driving chain (same core models OpenUltron uses!)
+        val candidates = listOf(
+            primaryModel,
+            "nvidia/nemotron-3.5-super-vl:free",
+            "z-ai/glm-5.3:free",
+            "nvidia/nemotron-3.5-lightning:free",
+            "google/gemma-4-31b-it:free",
+            "openrouter/free"
+        ).filter { it.isNotBlank() }.distinct()
+
+        var lastError: Exception? = null
+        for ((idx, modelId) in candidates.withIndex()) {
+            try {
+                return runOpenAiLoop(AiProvider.OPENROUTER, userText, history, apiKey, modelId, onStepUpdate, quietMode)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = e.message.orEmpty()
+                val isAuth = msg.contains("401") || msg.contains("403")
+                if (isAuth) throw e
+                lastError = e
+                if (idx < candidates.lastIndex) {
+                    emitStep(onStepUpdate, "Switching OpenRouter model…")
+                    kotlinx.coroutines.delay(if (msg.contains("429")) 200L else 80L)
+                }
+            }
+        }
+        markCooldown(AiProvider.OPENROUTER, 30_000L)
+        throw lastError ?: IllegalStateException("All OpenRouter models unavailable right now.")
+    }
+
     private suspend fun tryCrossProviderFallback(
         failedProvider: AiProvider,
         userText: String,
@@ -320,16 +364,20 @@ class AgentOrchestrator(
         onStepUpdate: ((String) -> Unit)?,
         quietMode: Boolean
     ): AgentResponse? {
-        // Native FreeLLMAPI-style automatic failover pool across ALL configured free providers!
-        val failoverOrder = listOf(
+        // Native FreeLLMAPI-style automatic failover pool — promotes last fastest healthy provider (OpenUltron-style)!
+        val baseOrder = listOf(
+            AiProvider.OPENROUTER,
+            AiProvider.GEMINI,
             AiProvider.GROQ,
             AiProvider.CEREBRAS,
-            AiProvider.GEMINI,
             AiProvider.DEEPSEEK,
-            AiProvider.OPENROUTER,
             AiProvider.MISTRAL,
             AiProvider.CUSTOM
         )
+        val failoverOrder = buildList {
+            lastFastestProvider?.let { if (it != failedProvider) add(it) }
+            addAll(baseOrder.filterNot { it == lastFastestProvider })
+        }
         for (alt in failoverOrder) {
             if (alt == failedProvider || isOnCooldown(alt)) continue
             val altKey = preferences.getApiKey(alt)
@@ -341,6 +389,7 @@ class AgentOrchestrator(
                 when (alt) {
                     AiProvider.GROQ -> runGroqWithFallback(userText, history, altKey, altModel, onStepUpdate, quietMode)
                     AiProvider.GEMINI -> runGeminiWithFallback(userText, history, altKey, altModel, onStepUpdate, quietMode)
+                    AiProvider.OPENROUTER -> runOpenRouterWithFallback(userText, history, altKey, altModel, onStepUpdate, quietMode)
                     else -> runOpenAiLoop(alt, userText, history, altKey, altModel, onStepUpdate, quietMode)
                 }
             }.getOrElse { e ->
@@ -348,7 +397,10 @@ class AgentOrchestrator(
                 if (e.message.orEmpty().contains("429")) markCooldown(alt, 45_000L)
                 null
             }
-            if (ok != null) return ok
+            if (ok != null) {
+                lastFastestProvider = alt
+                return ok
+            }
         }
         return null
     }
@@ -433,8 +485,8 @@ Rules:
   - To show a location or start turn-by-turn directions, call `open_map_navigation` directly (`navigate=true` when the user wants directions/route).
   - To open any website directly, call `open_website` (e.g. `amazon.in`, `youtube.com`).
   - FULL SKYDIVE / ASTRA AUTONOMOUS WORKFLOW (NEVER stop half-way after just opening an app!):
-    • If the user says "YouTube pe X chalao / play X": call `web_search(target="youtube", query=X)`, then `read_screen` or `look_at_screen`, and tap the first matching video!
-    • If the user says "WhatsApp pe <Name> ko <Msg> bhejo": call `lookup_contact(name)` FIRST, then `send_whatsapp_message(phone_number, message, contact_name)`. If WhatsApp is already open on screen, call `read_screen` → `tap_element(name)` → `type_text(message, press_send=true)`!
+    • If the user says "YouTube pe X chalao / play X": call `web_search(target="youtube", query=X)`, wait briefly (`read_screen`), skip sponsored/Ad rows, and tap the EXACT matching video/song card title (not the channel name or Subscribe button)!
+    • If the user says "WhatsApp pe <Name> ko <Msg> bhejo": if WhatsApp is already open on screen, call `read_screen` → `tap_element(name)` → `type_text(message, press_send=true)` (it auto-clicks the Send button!). Otherwise call `lookup_contact(name)` FIRST, then `send_whatsapp_message(phone_number, message, contact_name)`.
     • If the user says "Instagram khol ke like / comment / scroll karo": call `open_app("Instagram")`, then `read_screen` / `look_at_screen` → `double_tap_screen` / `type_text` / `scroll_screen`!
     • Whenever `read_screen` misses an unlabeled icon, 3-dot menu (`⋮`), video play button, or WhatsApp mic — call `look_at_screen`! It draws numbered Set-of-Marks badges (`[1]`, `[2]`, `[3]`...) on every clickable element. Prefer `tap_element(node_id=N)` using the exact visible badge number!
     • To search inside the currently open app (YouTube, Flipkart, Instagram, Amazon, Chrome, WhatsApp), call `in_app_search(query)` directly in 1 step with ONLY the clean query (never include "kholo" or "search bar mein jao"!).
@@ -481,10 +533,11 @@ Rules:
         val endpoint = "${AiProvider.GEMINI.baseUrl}/models/$model:generateContent"
         val authHeaders = mapOf("x-goog-api-key" to apiKey)
         val temp = if (quietMode) 0.3 else preferences.aiCreativityPreset.temperature
+        // Gemini 3.x counts silent thinking tokens against maxOutputTokens — keep headroom so tool calls never truncate!
         val maxTokens = when {
-            preferences.ecoPerformanceMode -> 320
-            quietMode -> 384
-            else -> 512
+            preferences.ecoPerformanceMode -> 1024
+            quietMode -> 1536
+            else -> 2048
         }
 
         repeat(preferences.maxToolSteps) {
@@ -653,13 +706,18 @@ Rules:
         }
 
         val isDeepSeekReasoner = provider == AiProvider.DEEPSEEK && model.contains("reasoner", ignoreCase = true)
+        val wantsNoReasoning = provider == AiProvider.OPENROUTER &&
+            (model.contains("nemotron", true) || model.contains("glm", true))
         val temp = preferences.aiCreativityPreset.temperature
-        val maxTokens = if (preferences.ecoPerformanceMode) 320 else 512
+        val maxTokens = if (preferences.ecoPerformanceMode) 640 else 1024
         repeat(preferences.maxToolSteps) {
             val bodyJson = JSONObject()
                 .put("model", model)
                 .put("messages", messages)
                 .put("max_tokens", maxTokens)
+            if (wantsNoReasoning) {
+                bodyJson.put("reasoning_effort", "none")
+            }
             if (!isDeepSeekReasoner) {
                 bodyJson
                     .put("tools", toolsArray)
@@ -667,7 +725,14 @@ Rules:
                     .put("temperature", temp)
             }
 
-            val responseJson = postJson(endpoint, bodyJson, headers)
+            val responseJson = try {
+                postJson(endpoint, bodyJson, headers)
+            } catch (e: IllegalStateException) {
+                if (wantsNoReasoning && e.message.orEmpty().contains("400")) {
+                    bodyJson.remove("reasoning_effort")
+                    postJson(endpoint, bodyJson, headers)
+                } else throw e
+            }
             val choices = responseJson.optJSONArray("choices")
                 ?: throw IllegalStateException(extractApiError(responseJson))
             if (choices.length() == 0) {

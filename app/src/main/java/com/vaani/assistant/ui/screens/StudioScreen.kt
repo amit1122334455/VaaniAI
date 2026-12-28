@@ -1167,8 +1167,14 @@ private fun StudioAiTab(
                     onModelChange(groqModels[it])
                 }
             } else if (state.provider == AiProvider.OPENROUTER) {
-                val orModels = listOf("anthropic/claude-sonnet-4", "google/gemini-2.5-pro", "openai/gpt-4.1-mini", "google/gemini-2.0-flash-001")
-                ChipSection("Frontier OpenRouter Models", orModels, orModels.indexOf(state.model)) {
+                val orModels = listOf(
+                    "nvidia/nemotron-3.5-super-vl:free",
+                    "z-ai/glm-5.3:free",
+                    "nvidia/nemotron-3.5-lightning:free",
+                    "google/gemma-4-31b-it:free",
+                    "openrouter/free"
+                )
+                ChipSection("OpenRouter Free Phone-Agent Models (Auto-fallback ON)", orModels, orModels.indexOf(state.model)) {
                     onModelChange(orModels[it])
                 }
             } else if (state.provider == AiProvider.DEEPSEEK) {

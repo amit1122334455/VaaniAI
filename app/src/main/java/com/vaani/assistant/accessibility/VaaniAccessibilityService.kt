@@ -17,7 +17,14 @@ import com.vaani.assistant.overlay.FloatingBubbleService
 import com.vaani.assistant.overlay.LiveAgentOverlayController
 import com.vaani.assistant.shizuku.VaaniShizukuBridge
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,6 +42,39 @@ import java.util.concurrent.ConcurrentHashMap
 class VaaniAccessibilityService : AccessibilityService() {
 
     private val nodeCache = ConcurrentHashMap<Int, AccessibilityNodeInfo>()
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var autoScrollJob: Job? = null
+
+    fun isAutoScrolling(): Boolean = autoScrollJob?.isActive == true
+
+    fun stopAutoScroll(): Boolean {
+        val wasRunning = autoScrollJob?.isActive == true
+        autoScrollJob?.cancel()
+        autoScrollJob = null
+        return wasRunning
+    }
+
+    /**
+     * Smooth continuous auto-scroll (slow 680ms swipe every ~1.8s) until the user says
+     * "ruko" / "stop" / "bas" or opens a banking/UPI app.
+     */
+    fun startAutoScroll(direction: String = "down"): JSONObject {
+        val dir = direction.lowercase().trim().let { if (it == "up") "up" else "down" }
+        val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (isBlockedPackage(pkg)) {
+            return failJson("Blocked on banking/UPI/wallet app for your safety.")
+        }
+        stopAutoScroll()
+        autoScrollJob = serviceScope.launch {
+            while (isActive) {
+                val curPkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+                if (isBlockedPackage(curPkg)) break
+                scrollScreen(dir, smoothSlow = true)
+                delay(1850L)
+            }
+        }
+        return okJson("Smooth auto-scroll ($dir) started. Say 'ruko' or 'stop' anytime.")
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -49,6 +89,8 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        stopAutoScroll()
+        serviceScope.cancel()
         clearNodeCache()
         if (instance === this) instance = null
     }
@@ -255,22 +297,62 @@ class VaaniAccessibilityService : AccessibilityService() {
 
         var sendNote = ""
         if (pressSend) {
-            // Try IME Enter action on Android 11+ or look for Send/Post button
-            val imeAction = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
-            } else false
+            // WhatsApp / Instagram DM / Telegram: wait for mic icon to morph into Send button,
+            // then click the REAL Send button FIRST (ACTION_IME_ENTER inserts a newline in WhatsApp!).
+            delay(180L)
+            val freshRoot = rootInActiveWindow
+            val pkg = freshRoot?.packageName?.toString().orEmpty().lowercase()
+            val isChatApp = pkg.contains("whatsapp") || pkg.contains("telegram") ||
+                pkg.contains("instagram") || pkg.contains("messaging") || pkg.contains("sms")
+            val sendLabels = listOf("Send", "Send message", "Post", "Reply", "भेजें", "Send now")
 
-            if (imeAction) {
-                sendNote = " and submitted"
-            } else {
-                val freshRoot = rootInActiveWindow
-                val sendBtn = freshRoot?.let {
-                    listOf("Send", "Post", "Reply", "Search", "Done")
-                        .firstNotNullOfOrNull { label -> findNodeByText(it, label) }
-                }
+            var clickedSend = false
+            if (isChatApp && freshRoot != null) {
+                val sendBtn = sendLabels.firstNotNullOfOrNull { label -> findNodeByText(freshRoot, label) }
                 if (sendBtn != null) {
-                    val clicked = sendBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                    sendNote = if (clicked) " and tapped send" else ""
+                    var cur: AccessibilityNodeInfo? = sendBtn
+                    var hops = 0
+                    while (cur != null && hops < 4) {
+                        if (cur.isClickable && cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                            clickedSend = true
+                            break
+                        }
+                        cur = cur.parent
+                        hops++
+                    }
+                    if (!clickedSend) {
+                        val r = Rect()
+                        sendBtn.getBoundsInScreen(r)
+                        if (r.width() > 0 && r.height() > 0) {
+                            clickedSend = performTapGesture(r.centerX().toFloat(), r.centerY().toFloat())
+                        }
+                    }
+                }
+            }
+
+            if (clickedSend) {
+                sendNote = " and sent"
+            } else {
+                val imeAction = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+                } else false
+
+                if (imeAction && !isChatApp) {
+                    sendNote = " and submitted"
+                } else {
+                    val fallbackBtn = freshRoot?.let {
+                        (sendLabels + listOf("Search", "Done", "Go"))
+                            .firstNotNullOfOrNull { label -> findNodeByText(it, label) }
+                    }
+                    if (fallbackBtn != null) {
+                        val r = Rect()
+                        fallbackBtn.getBoundsInScreen(r)
+                        val clicked = fallbackBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK) ||
+                            (r.width() > 0 && r.height() > 0 && performTapGesture(r.centerX().toFloat(), r.centerY().toFloat()))
+                        sendNote = if (clicked) " and tapped send" else ""
+                    } else if (imeAction) {
+                        sendNote = " and submitted"
+                    }
                 }
             }
         }
@@ -582,7 +664,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         return sb.toString()
     }
 
-    suspend fun scrollScreen(direction: String): JSONObject {
+    suspend fun scrollScreen(direction: String, smoothSlow: Boolean = false): JSONObject {
         val dir = direction.lowercase().trim()
         val initialRoot = rootInActiveWindow
         val pkg = initialRoot?.packageName?.toString().orEmpty()
@@ -625,7 +707,11 @@ class VaaniAccessibilityService : AccessibilityService() {
         val ey = seg.y2.toFloat()
 
         val beforeHash = computeScreenFingerprint(root)
-        val durationMs = if (isReelsLike || isHorizontal) 230L else 280L
+        val durationMs = when {
+            smoothSlow -> 680L
+            isReelsLike || isHorizontal -> 240L
+            else -> 520L
+        }
 
         LiveAgentOverlayController.showSwipeTrail(this, sx, sy, ex, ey, "Scroll $dir")
         LiveAgentOverlayController.updateStep(this, "Scrolling $dir…")

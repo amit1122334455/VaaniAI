@@ -25,7 +25,7 @@ enum class AiProvider(
     ),
     OPENROUTER(
         displayName = "OpenRouter",
-        defaultModel = "google/gemini-2.0-flash-001",
+        defaultModel = "nvidia/nemotron-3.5-super-vl:free",
         baseUrl = "https://openrouter.ai/api/v1/chat/completions",
         keyHint = "sk-or-...",
         keyConsoleUrl = "openrouter.ai"
