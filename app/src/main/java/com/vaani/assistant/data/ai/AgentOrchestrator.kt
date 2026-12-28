@@ -213,10 +213,16 @@ class AgentOrchestrator(
             "\n\nSaved user memories:\n" + facts.joinToString("\n") { "- ${it.fact}" }
         } else ""
 
-        val nickname = preferences.userNickname.ifBlank { "Sir ji" }
+        val nickList = preferences.nicknameList()
+        val nickname = preferences.pickNickname()
         val userLine = buildString {
             if (userName.isNotBlank()) append("The user's name is $userName. ")
-            append("Affectionately address the user as \"$nickname\" (and occasionally warm close terms like \"Sir ji\", \"Mr.\", \"Jaan\", or \"Dear\" when it feels natural) so it feels like someone genuinely close, warm, loyal, and deeply caring is always right there with them.")
+            if (nickList.size > 1) {
+                append("ROTATING AFFECTIONATE NICKNAMES: You have a loving pool of nicknames to call the user: ${nickList.joinToString(", ")}. ")
+                append("Rotate naturally across different turns — NEVER repeat the same nickname every time! For THIS reply, use \"$nickname\" (and mix in other sweet terms naturally across later messages).")
+            } else {
+                append("Affectionately address the user as \"$nickname\" (occasionally mixing in warm terms like \"Sir ji\", \"Jaan\", \"Mr.\", \"Dear\", or \"Boss\" when natural) so it feels like someone genuinely close and deeply caring is right there with them.")
+            }
         }
         val personalityBlock = if (preferences.cutePersonality) {
             """

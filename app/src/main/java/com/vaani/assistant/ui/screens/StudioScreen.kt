@@ -873,6 +873,7 @@ private fun StudioVoiceTab(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StudioAiTab(
     state: SettingsUiState,
@@ -971,15 +972,71 @@ private fun StudioAiTab(
                     colors = studioTextFieldColors()
                 )
             }
-            val presets = listOf("Sir ji", "Mr.", "Jaan", "Dear", "Boss")
-            ChipSection("She Calls You", presets, presets.indexOf(state.userNickname)) {
-                onUserNicknameChange(presets[it])
+            val presets = listOf("Jaan", "Sir ji", "Mr.", "Dear", "Boss")
+            val activeList = state.userNickname.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "SHE CALLS YOU (TAP MULTIPLE FOR AUTO-MIX)",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.8.sp),
+                    color = VaaniColors.Muted
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    val allActive = presets.all { p -> activeList.any { it.equals(p, ignoreCase = true) } }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (allActive) VaaniColors.DustyRedSoft else VaaniColors.SurfaceElevated)
+                            .border(1.dp, if (allActive) VaaniColors.DustyRed else Color.Transparent, RoundedCornerShape(10.dp))
+                            .springClickable { onUserNicknameChange(presets.joinToString(", ")) }
+                            .padding(horizontal = 11.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            "✦ All Mix",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (allActive) VaaniColors.DustyRed else VaaniColors.Bone
+                        )
+                    }
+                    presets.forEach { preset ->
+                        val isOn = activeList.any { it.equals(preset, ignoreCase = true) }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isOn) VaaniColors.DustyRedSoft else VaaniColors.SurfaceElevated)
+                                .border(1.dp, if (isOn) VaaniColors.DustyRed else Color.Transparent, RoundedCornerShape(10.dp))
+                                .springClickable {
+                                    val updated = if (isOn) {
+                                        activeList.filterNot { it.equals(preset, ignoreCase = true) }.ifEmpty { listOf(preset) }
+                                    } else {
+                                        activeList + preset
+                                    }
+                                    onUserNicknameChange(updated.joinToString(", "))
+                                }
+                                .padding(horizontal = 11.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                preset,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = if (isOn) FontWeight.Bold else FontWeight.Medium),
+                                color = if (isOn) VaaniColors.DustyRed else VaaniColors.Bone
+                            )
+                        }
+                    }
+                }
             }
             OutlinedTextField(
                 value = state.userNickname,
                 onValueChange = onUserNicknameChange,
-                label = { Text("Sweet Nickname (Custom)") },
-                placeholder = { Text("Sir ji, Jaan, Mr. Amit…", color = VaaniColors.Muted) },
+                label = { Text("Rotating Nicknames (comma-separated)") },
+                placeholder = { Text("Jaan, Sir ji, Mr., Dear, Boss", color = VaaniColors.Muted) },
+                supportingText = {
+                    Text(
+                        "Har baar alag-alag pyaare naam se bulayegi (auto-rotate)!",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VaaniColors.Sage
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),

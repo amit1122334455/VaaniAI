@@ -293,7 +293,7 @@ class FloatingBubbleService : Service() {
             }
             wakeStandby = false
             if (cmd.isBlank()) {
-                val nick = app.preferences.userNickname.ifBlank { "Sir ji" }
+                val nick = app.preferences.pickNickname()
                 setOrbState(OrbState.SPEAKING)
                 LiveAgentOverlayController.setGlowActive(this, true)
                 LiveAgentOverlayController.showHud(

@@ -763,7 +763,7 @@ private fun CompanionTabContent(
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = when (voicePhase) {
-                                VoicePhase.LISTENING -> "Sun rahi hoon ${settings.userNickname}..."
+                                VoicePhase.LISTENING -> "Sun rahi hoon..."
                                 VoicePhase.THINKING -> "Soch rahi hoon..."
                                 VoicePhase.SPEAKING -> "Bol rahi hoon..."
                                 VoicePhase.IDLE -> "Tap portrait to talk or tease"
@@ -855,7 +855,10 @@ private fun CompanionTabContent(
                         )
                         Spacer(Modifier.width(5.dp))
                         Text(
-                            text = "${settings.assistantName} • ${settings.userNickname}",
+                            text = settings.assistantName + " • " + run {
+                                val list = settings.userNickname.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                                if (list.size > 1) "Mix (${list.size})" else list.firstOrNull() ?: "Jaan"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,

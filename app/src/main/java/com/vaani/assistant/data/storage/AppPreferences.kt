@@ -125,8 +125,48 @@ class AppPreferences(private val context: Context) {
         set(value) = prefs.edit().putString(KEY_USER_NAME, value.trim()).apply()
 
     var userNickname: String
-        get() = prefs.getString(KEY_USER_NICKNAME, "Sir ji")?.trim().takeUnless { it.isNullOrEmpty() } ?: "Sir ji"
-        set(value) = prefs.edit().putString(KEY_USER_NICKNAME, value.trim()).apply()
+        get() {
+            if (!prefs.getBoolean(KEY_MIGRATED_NICK_MIX, false)) {
+                val existing = prefs.getString(KEY_USER_NICKNAME, null)?.trim()
+                val migrated = if (existing.isNullOrEmpty() || existing == "Sir ji") DEFAULT_NICKNAME_MIX else existing
+                prefs.edit()
+                    .putString(KEY_USER_NICKNAME, migrated)
+                    .putBoolean(KEY_MIGRATED_NICK_MIX, true)
+                    .apply()
+                return migrated
+            }
+            return prefs.getString(KEY_USER_NICKNAME, DEFAULT_NICKNAME_MIX)?.trim()
+                .takeUnless { it.isNullOrEmpty() } ?: DEFAULT_NICKNAME_MIX
+        }
+        set(value) {
+            prefs.edit()
+                .putString(KEY_USER_NICKNAME, value.trim())
+                .putBoolean(KEY_MIGRATED_NICK_MIX, true)
+                .apply()
+        }
+
+    private var lastPickedNick: String = ""
+
+    fun nicknameList(): List<String> {
+        val raw = userNickname
+        val parts = raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        return if (parts.isNotEmpty()) parts else DEFAULT_NICKNAME_LIST
+    }
+
+    /** Picks a fresh affectionate nickname without repeating the exact same one back-to-back. */
+    fun pickNickname(): String {
+        val list = nicknameList()
+        if (list.size == 1) return list[0]
+        val pool = list.filterNot { it.equals(lastPickedNick, ignoreCase = true) }.ifEmpty { list }
+        val chosen = pool.random()
+        lastPickedNick = chosen
+        return chosen
+    }
+
+    fun nicknameBadgeLabel(): String {
+        val list = nicknameList()
+        return if (list.size > 1) "Mix (${list.size})" else list.first()
+    }
 
     var wakeWordMode: Boolean
         get() = prefs.getBoolean(KEY_WAKE_WORD, false)
@@ -283,6 +323,7 @@ class AppPreferences(private val context: Context) {
         private const val KEY_BUBBLE_ENABLED = "bubble_enabled"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_USER_NICKNAME = "user_nickname"
+        private const val KEY_MIGRATED_NICK_MIX = "nickname_mix_migrated_v102"
         private const val KEY_WAKE_WORD = "wake_word_mode"
         private const val KEY_ASSISTANT_NAME = "assistant_name"
         private const val KEY_MIGRATED_BHUMIKA = "name_migrated_bhumika"
@@ -303,5 +344,7 @@ class AppPreferences(private val context: Context) {
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         // Default soft, warm, gentle ElevenLabs voice (user can swap anytime)
         const val DEFAULT_ELEVENLABS_VOICE = "EXAVITQu4vr4xnSDxMaL"
+        const val DEFAULT_NICKNAME_MIX = "Jaan, Sir ji, Mr., Dear, Boss"
+        val DEFAULT_NICKNAME_LIST = listOf("Jaan", "Sir ji", "Mr.", "Dear", "Boss")
     }
 }

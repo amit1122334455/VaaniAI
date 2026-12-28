@@ -270,7 +270,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun testVoiceMood(mood: AvatarEmotion) {
-        val nick = prefs.userNickname.ifBlank { "Sir ji" }
+        val nick = prefs.pickNickname()
         val isHindi = prefs.voiceLanguage == com.vaani.assistant.data.model.VoiceLanguage.HINDI
         val sampleLine = if (isHindi) {
             when (mood) {
