@@ -147,7 +147,8 @@ fun StudioScreen(
     onSelectVoiceStyle: (VoiceStylePreset) -> Unit = {},
     onVoiceSpeedChange: (Float) -> Unit = {},
     onVoicePitchChange: (Float) -> Unit = {},
-    onCustomTtsUrlChange: (String) -> Unit = {}
+    onCustomTtsUrlChange: (String) -> Unit = {},
+    onCustomLlmBaseUrlChange: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     var studioTab by remember { mutableIntStateOf(0) } // 0=Look, 1=Voice, 2=AI, 3=Access
@@ -393,7 +394,8 @@ fun StudioScreen(
                             onAssistantNameChange = onAssistantNameChange,
                             onUserNameChange = onUserNameChange,
                             onUserNicknameChange = onUserNicknameChange,
-                            onDualBrainModeChange = onDualBrainModeChange
+                            onDualBrainModeChange = onDualBrainModeChange,
+                            onCustomLlmBaseUrlChange = onCustomLlmBaseUrlChange
                         )
                         else -> StudioAccessTab(
                             permReadyCount = permReadyCount,
@@ -1014,15 +1016,52 @@ private fun StudioAiTab(
     onAssistantNameChange: (String) -> Unit,
     onUserNameChange: (String) -> Unit,
     onUserNicknameChange: (String) -> Unit,
-    onDualBrainModeChange: (Boolean) -> Unit
+    onDualBrainModeChange: (Boolean) -> Unit,
+    onCustomLlmBaseUrlChange: (String) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("AI Brain Provider")
-        StudioSegmentedBar(
-            items = AiProvider.entries.map { it.displayName },
-            selectedIndex = AiProvider.entries.indexOf(state.provider),
-            onSelect = { onSelectProvider(AiProvider.entries[it]) }
+        StudioSectionHeader(
+            "AI Brain Pool (Auto-Failover)",
+            badge = "${state.readyPoolCount} POOL${if (state.readyPoolCount == 1) "" else "S"} READY",
+            badgeTint = if (state.readyPoolCount >= 2) VaaniColors.Sage else VaaniColors.DustyRed
         )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            AiProvider.entries.forEach { p ->
+                val selected = p == state.provider
+                val hasKey = p in state.readyProviders
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) VaaniColors.DustyRedSoft else VaaniColors.SurfaceElevated)
+                        .border(
+                            1.dp,
+                            if (selected) VaaniColors.DustyRed else VaaniColors.BorderSubtle,
+                            RoundedCornerShape(12.dp)
+                        )
+                        .springClickable { onSelectProvider(p) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (hasKey) VaaniColors.Sage else VaaniColors.Muted.copy(alpha = 0.35f))
+                    )
+                    Text(
+                        p.displayName,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = if (selected) VaaniColors.DustyRed else VaaniColors.Bone
+                    )
+                }
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1030,6 +1069,33 @@ private fun StudioAiTab(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (state.provider == AiProvider.CUSTOM) {
+                OutlinedTextField(
+                    value = state.customLlmBaseUrl,
+                    onValueChange = onCustomLlmBaseUrlChange,
+                    label = { Text("OpenAI-Compatible Base URL") },
+                    placeholder = { Text("https://... / http://192.168.x.x:3001/v1", color = VaaniColors.Muted) },
+                    supportingText = {
+                        Text(
+                            "Plug in FreeLLMAPI, NVIDIA NIM, GitHub Models, or any /v1 endpoint.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VaaniColors.Muted
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = studioTextFieldColors()
+                )
+                val presets = listOf(
+                    "FreeLLMAPI" to "http://localhost:3001/v1",
+                    "NVIDIA NIM" to "https://integrate.api.nvidia.com/v1",
+                    "GitHub Models" to "https://models.inference.ai.azure.com"
+                )
+                ChipSection("Quick Endpoint Presets", presets.map { it.first }, presets.indexOfFirst { it.second == state.customLlmBaseUrl }) {
+                    onCustomLlmBaseUrlChange(presets[it].second)
+                }
+            }
             OutlinedTextField(
                 value = state.apiKey,
                 onValueChange = onApiKeyChange,
@@ -1078,6 +1144,16 @@ private fun StudioAiTab(
                 val orModels = listOf("anthropic/claude-sonnet-4", "google/gemini-2.5-pro", "openai/gpt-4.1-mini", "google/gemini-2.0-flash-001")
                 ChipSection("Frontier OpenRouter Models", orModels, orModels.indexOf(state.model)) {
                     onModelChange(orModels[it])
+                }
+            } else if (state.provider == AiProvider.CEREBRAS) {
+                val cbModels = listOf("llama-3.3-70b", "llama3.1-8b", "qwen-3-32b")
+                ChipSection("Ultra-Fast Cerebras Models (1,000+ tok/s)", cbModels, cbModels.indexOf(state.model)) {
+                    onModelChange(cbModels[it])
+                }
+            } else if (state.provider == AiProvider.MISTRAL) {
+                val mModels = listOf("mistral-small-latest", "open-mistral-nemo")
+                ChipSection("Free Mistral Models", mModels, mModels.indexOf(state.model)) {
+                    onModelChange(mModels[it])
                 }
             }
             StudioInsetDivider()

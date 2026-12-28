@@ -410,7 +410,8 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         onSelectVoiceStyle = vm::selectVoiceStylePreset,
                         onVoiceSpeedChange = vm::setVoiceSpeed,
                         onVoicePitchChange = vm::setVoicePitch,
-                        onCustomTtsUrlChange = vm::setCustomTtsUrl
+                        onCustomTtsUrlChange = vm::setCustomTtsUrl,
+                        onCustomLlmBaseUrlChange = vm::setCustomLlmBaseUrl
                     )
                 }
             }

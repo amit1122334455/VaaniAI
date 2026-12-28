@@ -81,6 +81,9 @@ data class SettingsUiState(
     val voiceSpeed: Float = 1.02f,
     val voicePitch: Float = 1.08f,
     val customTtsUrl: String = "",
+    val customLlmBaseUrl: String = "",
+    val readyPoolCount: Int = 0,
+    val readyProviders: Set<AiProvider> = emptySet(),
     val onboardingDone: Boolean = false
 )
 
@@ -762,6 +765,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _settings.value = readSettings()
     }
 
+    fun setCustomLlmBaseUrl(url: String) {
+        prefs.customLlmBaseUrl = url
+        _settings.value = readSettings()
+    }
+
     private fun readSettings(): SettingsUiState {
         val provider = prefs.provider
         return SettingsUiState(
@@ -803,6 +811,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             voiceSpeed = prefs.voiceSpeed,
             voicePitch = prefs.voicePitch,
             customTtsUrl = prefs.customTtsUrl,
+            customLlmBaseUrl = prefs.customLlmBaseUrl,
+            readyPoolCount = prefs.readyPoolCount(),
+            readyProviders = AiProvider.entries.filter { p ->
+                if (p == AiProvider.CUSTOM) prefs.customLlmBaseUrl.isNotBlank() else prefs.getApiKey(p).isNotBlank()
+            }.toSet(),
             onboardingDone = prefs.onboardingDone
         )
     }

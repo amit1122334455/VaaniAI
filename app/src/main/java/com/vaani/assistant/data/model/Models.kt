@@ -29,6 +29,27 @@ enum class AiProvider(
         baseUrl = "https://openrouter.ai/api/v1/chat/completions",
         keyHint = "sk-or-...",
         keyConsoleUrl = "openrouter.ai"
+    ),
+    CEREBRAS(
+        displayName = "Cerebras",
+        defaultModel = "llama-3.3-70b",
+        baseUrl = "https://api.cerebras.ai/v1/chat/completions",
+        keyHint = "csk-...",
+        keyConsoleUrl = "cloud.cerebras.ai"
+    ),
+    MISTRAL(
+        displayName = "Mistral",
+        defaultModel = "mistral-small-latest",
+        baseUrl = "https://api.mistral.ai/v1/chat/completions",
+        keyHint = "API key...",
+        keyConsoleUrl = "console.mistral.ai"
+    ),
+    CUSTOM(
+        displayName = "Custom",
+        defaultModel = "auto",
+        baseUrl = "http://localhost:3001/v1/chat/completions",
+        keyHint = "Optional key (FreeLLMAPI / NIM / GitHub)",
+        keyConsoleUrl = "freellmapi.co"
     )
 }
 

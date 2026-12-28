@@ -52,7 +52,14 @@ class AgentOrchestrator(
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-    @Volatile private var geminiCooldownUntilMs: Long = 0L
+    private val providerCooldownUntilMs = java.util.concurrent.ConcurrentHashMap<AiProvider, Long>()
+
+    private fun isOnCooldown(p: AiProvider): Boolean =
+        System.currentTimeMillis() < (providerCooldownUntilMs[p] ?: 0L)
+
+    private fun markCooldown(p: AiProvider, durationMs: Long = 45_000L) {
+        providerCooldownUntilMs[p] = System.currentTimeMillis() + durationMs
+    }
 
     suspend fun processMessage(
         userText: String,
@@ -100,14 +107,13 @@ class AgentOrchestrator(
 
             val groqKey = preferences.getApiKey(AiProvider.GROQ)
             val geminiKey = preferences.getApiKey(AiProvider.GEMINI)
-            val geminiOnCooldown = provider == AiProvider.GEMINI &&
-                System.currentTimeMillis() < geminiCooldownUntilMs &&
-                groqKey.isNotBlank()
+            val geminiOnCooldown = isOnCooldown(AiProvider.GEMINI)
 
             // Dual-Brain Orchestrator:
-            //   • Fast Brain (Groq LPU) handles simple requests in <0.5s
+            //   • Fast Brain (Groq LPU / Cerebras) handles simple requests in <0.5s
             //   • Smart/Vision Brain (Gemini / OpenRouter) handles multi-step & Set-of-Marks screenshots!
-            val useFastGroq = preferences.dualBrainMode && !isComplexAgentTask && groqKey.isNotBlank() && provider != AiProvider.OPENROUTER
+            val fastReadyGroq = groqKey.isNotBlank() && !isOnCooldown(AiProvider.GROQ)
+            val useFastGroq = preferences.dualBrainMode && !isComplexAgentTask && fastReadyGroq && provider != AiProvider.OPENROUTER && provider != AiProvider.CEREBRAS
             val useSmartGemini = preferences.dualBrainMode && isComplexAgentTask && geminiKey.isNotBlank() && !geminiOnCooldown && provider == AiProvider.GROQ
 
             when {
@@ -119,9 +125,9 @@ class AgentOrchestrator(
                     emitStep(onStepUpdate, "Smart vision brain…")
                     runGeminiWithFallback(cleanInput, history, geminiKey, preferences.getModel(AiProvider.GEMINI), onStepUpdate, quietMode)
                 }
-                geminiOnCooldown -> {
-                    emitStep(onStepUpdate, "Using Groq (fast)…")
-                    runGroqWithFallback(cleanInput, history, groqKey, preferences.getModel(AiProvider.GROQ), onStepUpdate, quietMode)
+                provider == AiProvider.GEMINI && geminiOnCooldown -> {
+                    tryCrossProviderFallback(AiProvider.GEMINI, cleanInput, history, onStepUpdate, quietMode)
+                        ?: runGeminiWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
                 }
                 provider == AiProvider.GEMINI -> runGeminiWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
                 provider == AiProvider.GROQ -> runGroqWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
@@ -200,8 +206,8 @@ class AgentOrchestrator(
                 val msg = e.message.orEmpty()
                 val is429 = msg.contains("429") || msg.contains("RESOURCE_EXHAUSTED", true) || msg.contains("quota", true)
                 if (is429) {
-                    // Cool down Gemini for 45s so requests jump straight to Groq without spamming dead retries!
-                    geminiCooldownUntilMs = System.currentTimeMillis() + 45_000L
+                    // Cool down Gemini for 45s so requests jump straight to next free pool without spamming dead retries!
+                    markCooldown(AiProvider.GEMINI, 45_000L)
                     throw e
                 }
                 val retryable = msg.contains("503") || msg.contains("500") ||
@@ -264,20 +270,31 @@ class AgentOrchestrator(
         onStepUpdate: ((String) -> Unit)?,
         quietMode: Boolean
     ): AgentResponse? {
-        for (alt in listOf(AiProvider.GROQ, AiProvider.OPENROUTER)) {
-            if (alt == failedProvider) continue
+        // Native FreeLLMAPI-style automatic failover pool across ALL configured free providers!
+        val failoverOrder = listOf(
+            AiProvider.GROQ,
+            AiProvider.CEREBRAS,
+            AiProvider.GEMINI,
+            AiProvider.OPENROUTER,
+            AiProvider.MISTRAL,
+            AiProvider.CUSTOM
+        )
+        for (alt in failoverOrder) {
+            if (alt == failedProvider || isOnCooldown(alt)) continue
             val altKey = preferences.getApiKey(alt)
-            if (altKey.isBlank()) continue
+            val ready = if (alt == AiProvider.CUSTOM) preferences.customLlmBaseUrl.isNotBlank() else altKey.isNotBlank()
+            if (!ready) continue
             val altModel = preferences.getModel(alt)
             val ok = runCatching {
-                emitStep(onStepUpdate, "Using ${alt.displayName} backup…")
-                if (alt == AiProvider.GROQ) {
-                    runGroqWithFallback(userText, history, altKey, altModel, onStepUpdate, quietMode)
-                } else {
-                    runOpenAiLoop(alt, userText, history, altKey, altModel, onStepUpdate, quietMode)
+                emitStep(onStepUpdate, "Failover → ${alt.displayName}…")
+                when (alt) {
+                    AiProvider.GROQ -> runGroqWithFallback(userText, history, altKey, altModel, onStepUpdate, quietMode)
+                    AiProvider.GEMINI -> runGeminiWithFallback(userText, history, altKey, altModel, onStepUpdate, quietMode)
+                    else -> runOpenAiLoop(alt, userText, history, altKey, altModel, onStepUpdate, quietMode)
                 }
             }.getOrElse { e ->
                 if (e is CancellationException) throw e
+                if (e.message.orEmpty().contains("429")) markCooldown(alt, 45_000L)
                 null
             }
             if (ok != null) return ok
@@ -537,12 +554,18 @@ Rules:
 
         val actions = mutableListOf<ToolActionRecord>()
         val toolsArray = ToolRegistry.toOpenAiToolsArray()
-        val headers = mutableMapOf(
-            "Authorization" to "Bearer $apiKey"
-        )
+        val headers = mutableMapOf<String, String>()
+        if (apiKey.isNotBlank()) {
+            headers["Authorization"] = "Bearer $apiKey"
+        }
         if (provider == AiProvider.OPENROUTER) {
             headers["HTTP-Referer"] = "https://vaani-ai.local"
             headers["X-Title"] = "Bhumika AI Assistant"
+        }
+        val endpoint = if (provider == AiProvider.CUSTOM) {
+            preferences.resolvedCustomLlmEndpoint()
+        } else {
+            provider.baseUrl
         }
 
         repeat(20) {
@@ -554,7 +577,7 @@ Rules:
                 .put("temperature", 0.5)
                 .put("max_tokens", 512)
 
-            val responseJson = postJson(provider.baseUrl, bodyJson, headers)
+            val responseJson = postJson(endpoint, bodyJson, headers)
             val choices = responseJson.optJSONArray("choices")
                 ?: throw IllegalStateException(extractApiError(responseJson))
             if (choices.length() == 0) {
