@@ -83,6 +83,7 @@ import com.vaani.assistant.data.model.VoiceLanguage
 import com.vaani.assistant.data.model.VoicePhase
 import com.vaani.assistant.notifications.VaaniNotificationService
 import com.vaani.assistant.ui.SettingsUiState
+import com.vaani.assistant.ui.components.BubbleStyleLivePreview
 import com.vaani.assistant.ui.components.StudioBadge
 import com.vaani.assistant.ui.components.StudioInsetDivider
 import com.vaani.assistant.ui.components.StudioSectionHeader
@@ -217,7 +218,7 @@ fun StudioScreen(
                         particleStyle = state.particleStyle,
                         pose = state.avatarPose,
                         characterId = state.characterId,
-                        size = 96.dp,
+                        size = 116.dp,
                         onTap = { onTestMood(AvatarEmotion.LAUGH) },
                         onDoubleTap = { onTestMood(AvatarEmotion.SHY) }
                     )
@@ -250,20 +251,30 @@ fun StudioScreen(
                         )
                     }
                     Spacer(Modifier.height(9.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         listOf(
                             AvatarEmotion.HAPPY to "Smile",
                             AvatarEmotion.LAUGH to "Laugh",
                             AvatarEmotion.SHY to "Shy",
-                            AvatarEmotion.LOVE to "Warm"
+                            AvatarEmotion.PLAYFUL to "Tease",
+                            AvatarEmotion.ANGRY to "Pout",
+                            AvatarEmotion.LOVE to "Love"
                         ).forEach { (mood, label) ->
+                            val isActive = previewEmotion == mood
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
                                     .clip(RoundedCornerShape(9.dp))
-                                    .background(VaaniColors.SurfaceElevated)
+                                    .background(if (isActive) VaaniColors.DustyRedSoft else VaaniColors.SurfaceElevated)
+                                    .border(
+                                        1.dp,
+                                        if (isActive) VaaniColors.DustyRed.copy(alpha = 0.55f) else Color.Transparent,
+                                        RoundedCornerShape(9.dp)
+                                    )
                                     .springClickable { onTestMood(mood) }
-                                    .padding(vertical = 7.dp),
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -273,7 +284,7 @@ fun StudioScreen(
                                         letterSpacing = 0.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
-                                    color = VaaniColors.Bone,
+                                    color = if (isActive) VaaniColors.DustyRed else VaaniColors.Bone,
                                     maxLines = 1
                                 )
                             }
@@ -393,7 +404,7 @@ private fun StudioLookTab(
 ) {
     // 1. Visual Theme Swatch Grid
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Studio Palette", badge = "3 LIGHT • 6 DARK")
+        StudioSectionHeader("Studio Palette", badge = "4 LIGHT • 5 DARK")
         val themes = AppThemeId.entries
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             themes.chunked(3).forEach { rowItems ->
@@ -510,7 +521,24 @@ private fun StudioLookTab(
         }
     }
 
-    // 4. Styling Controls Card (Pose, Frame/Framing, Mood FX, Background)
+    // 4. Dedicated Live Floating Bubble Customizer Card
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        StudioSectionHeader("Floating Bubble", badge = "LIVE PREVIEW")
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .studioCard(cornerRadius = 22.dp, elevation = 8.dp)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            BubbleStyleLivePreview(style = state.bubbleStyle)
+            ChipSection("Style", BubbleStyle.entries.map { it.label }, BubbleStyle.entries.indexOf(state.bubbleStyle)) {
+                onSelectBubbleStyle(BubbleStyle.entries[it])
+            }
+        }
+    }
+
+    // 5. Styling Controls Card (Pose, Frame/Framing, Mood FX, Background)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         StudioSectionHeader("Styling & Atmosphere")
         Column(
@@ -537,9 +565,6 @@ private fun StudioLookTab(
             }
             ChipSection("Ambient Backdrop", BackgroundStyle.entries.map { it.label }, BackgroundStyle.entries.indexOf(state.backgroundStyle)) {
                 onSelectBackground(BackgroundStyle.entries[it])
-            }
-            ChipSection("Floating Bubble Style", BubbleStyle.entries.map { it.label }, BubbleStyle.entries.indexOf(state.bubbleStyle)) {
-                onSelectBubbleStyle(BubbleStyle.entries[it])
             }
         }
     }

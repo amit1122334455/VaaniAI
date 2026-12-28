@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,13 +43,16 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vaani.assistant.R
 import com.vaani.assistant.ui.theme.VaaniColors
 
 /**
@@ -266,8 +270,7 @@ fun StudioInsetDivider(modifier: Modifier = Modifier) {
 }
 
 /**
- * Crisp Soundwave Halo Orb brand mark rendered procedurally in Compose,
- * matching the launcher icon across headers and Welcome onboarding.
+ * Luxury frosted-glass sculptural "B" brand mark matching the app launcher icon.
  */
 @Composable
 fun StudioBrandMark(
@@ -275,78 +278,33 @@ fun StudioBrandMark(
     accent: Color = VaaniColors.DustyRed,
     modifier: Modifier = Modifier
 ) {
+    val shape = RoundedCornerShape(size * 0.28f)
     Box(
         modifier = modifier
             .size(size)
             .shadow(
-                elevation = if (VaaniColors.IsLight) 6.dp else 4.dp,
-                shape = RoundedCornerShape(size * 0.30f),
-                ambientColor = accent.copy(alpha = 0.25f),
-                spotColor = accent.copy(alpha = 0.30f)
+                elevation = if (VaaniColors.IsLight) 8.dp else 6.dp,
+                shape = shape,
+                ambientColor = accent.copy(alpha = 0.28f),
+                spotColor = accent.copy(alpha = 0.34f)
             )
-            .clip(RoundedCornerShape(size * 0.30f))
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(Color(0xFF1F2840), Color(0xFF0E1118))
-                )
+            .clip(shape)
+            .background(Color(0xFF161221))
+            .border(
+                width = 0.85.dp,
+                brush = Brush.linearGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.32f), accent.copy(alpha = 0.30f))
+                ),
+                shape = shape
             ),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(size * 0.78f)) {
-            val w = this.size.width
-            val h = this.size.height
-            // Sculptural geometric "B" stem
-            drawRoundRect(
-                color = Color(0xFFF7F5F2),
-                topLeft = Offset(w * 0.14f, h * 0.12f),
-                size = androidx.compose.ui.geometry.Size(w * 0.24f, h * 0.76f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.06f, w * 0.06f)
-            )
-            // Upper pearl lobe
-            drawRoundRect(
-                color = Color(0xFFF7F5F2),
-                topLeft = Offset(w * 0.26f, h * 0.12f),
-                size = androidx.compose.ui.geometry.Size(w * 0.50f, h * 0.36f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.18f, w * 0.18f)
-            )
-            drawRoundRect(
-                color = Color(0xFF141926),
-                topLeft = Offset(w * 0.38f, h * 0.22f),
-                size = androidx.compose.ui.geometry.Size(w * 0.20f, h * 0.16f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.08f, w * 0.08f)
-            )
-            // Lower signature coral lobe
-            drawRoundRect(
-                color = accent,
-                topLeft = Offset(w * 0.26f, h * 0.46f),
-                size = androidx.compose.ui.geometry.Size(w * 0.56f, h * 0.42f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.20f, w * 0.20f)
-            )
-            drawRoundRect(
-                color = Color(0xFF141926),
-                topLeft = Offset(w * 0.38f, h * 0.57f),
-                size = androidx.compose.ui.geometry.Size(w * 0.24f, h * 0.20f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.10f, w * 0.10f)
-            )
-            // Floating 4-point starlight spark
-            val sx = w * 0.80f
-            val sy = h * 0.20f
-            val sr = w * 0.13f
-            drawLine(
-                color = Color(0xFFFFD8CE),
-                start = Offset(sx, sy - sr),
-                end = Offset(sx, sy + sr),
-                strokeWidth = w * 0.06f,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = Color(0xFFFFD8CE),
-                start = Offset(sx - sr, sy),
-                end = Offset(sx + sr, sy),
-                strokeWidth = w * 0.06f,
-                cap = StrokeCap.Round
-            )
-        }
+        Image(
+            painter = painterResource(id = R.drawable.ic_launcher_art),
+            contentDescription = "Bhumika AI Logo",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize()
+        )
     }
 }
 

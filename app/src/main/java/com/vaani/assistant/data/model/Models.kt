@@ -62,16 +62,16 @@ enum class AppThemeId(
     val accentHex: Long,
     val isLight: Boolean = false
 ) {
-    // Crisp Apple / Notion Studio Light Themes (Default)
-    IVORY_LIGHT("Porcelain", 0xFFF6F5F2, 0xFFFFFFFF, 0xFFEDEBE5, 0xFFE2DFD7, 0xFF161513, 0xFF66625B, 0xFFDF5844, isLight = true),
-    SAKURA_LIGHT("Petal", 0xFFFCF5F8, 0xFFFFFFFF, 0xFFF5E8EE, 0xFFE9D4DD, 0xFF23161C, 0xFF755562, 0xFFD95080, isLight = true),
-    FROST_LIGHT("Mist", 0xFFF2F6FC, 0xFFFFFFFF, 0xFFE6EEF8, 0xFFD2DFEE, 0xFF111D2B, 0xFF4F647A, 0xFF2C6BED, isLight = true),
+    // Designer Editorial Light Themes (Default matches Bhumika's lavender kurti & cream backdrop)
+    LAVENDER_SILK("Lavender", 0xFFF7F4FA, 0xFFFFFFFF, 0xFFEEE8F5, 0xFFDED4EB, 0xFF1E1729, 0xFF6B5D7F, 0xFF8358C7, isLight = true),
+    IVORY_LIGHT("Porcelain", 0xFFF6F4F0, 0xFFFFFFFF, 0xFFEDEAE3, 0xFFE0DCD3, 0xFF171513, 0xFF66615A, 0xFFD45542, isLight = true),
+    SAKURA_LIGHT("Blossom", 0xFFFCF4F7, 0xFFFFFFFF, 0xFFF4E6EC, 0xFFE7D0DA, 0xFF24161D, 0xFF775565, 0xFFD14C7B, isLight = true),
+    FROST_LIGHT("Cerulean", 0xFFF2F6FC, 0xFFFFFFFF, 0xFFE6EEF9, 0xFFD2DFEF, 0xFF111D2C, 0xFF4F647B, 0xFF2A67E5, isLight = true),
     // Refined Studio Dark Themes
-    MATTE_EDITORIAL("Graphite", 0xFF0C0D11, 0xFF15181F, 0xFF1D212A, 0xFF2A2F3A, 0xFFF2F1ED, 0xFF9EA2AE, 0xFFEF6C58),
+    LAVENDER_DUSK("Plum Dusk", 0xFF0E0B16, 0xFF171225, 0xFF211A34, 0xFF33294E, 0xFFF1ECF9, 0xFFB5A7D1, 0xFFAA89F0),
+    MATTE_EDITORIAL("Obsidian", 0xFF0C0D11, 0xFF15181F, 0xFF1D212A, 0xFF2A2F3A, 0xFFF2F1ED, 0xFF9EA2AE, 0xFFEF6C58),
     SAKURA_NIGHT("Velvet", 0xFF120C12, 0xFF1C131C, 0xFF251A25, 0xFF392839, 0xFFF7EDF4, 0xFFB99DB2, 0xFFEC7BA5),
     MIDNIGHT_OCEAN("Midnight", 0xFF080D16, 0xFF101828, 0xFF172236, 0xFF273752, 0xFFEAF1FC, 0xFF92A8C6, 0xFF5A9BFF),
-    LAVENDER_DUSK("Iris", 0xFF0E0B16, 0xFF161224, 0xFF201A33, 0xFF32294D, 0xFFF0EBF9, 0xFFB3A6CE, 0xFFA585EB),
-    EMERALD_SLATE("Sage", 0xFF09100E, 0xFF101C18, 0xFF172722, 0xFF253C34, 0xFFE5F1EC, 0xFF98B5A9, 0xFF4AB580),
     GOLDEN_MOCHA("Espresso", 0xFF110D0A, 0xFF1B1511, 0xFF261E18, 0xFF3A2E25, 0xFFF3EAE0, 0xFFC2AE98, 0xFFDEA25E)
 }
 
@@ -152,6 +152,8 @@ enum class AvatarEmotion(val tag: String, val label: String) {
     LAUGH("laugh", "Laughing"),
     SHY("shy", "Shy"),
     LOVE("love", "Warm"),
+    PLAYFUL("playful", "Playful"),
+    ANGRY("angry", "Annoyed"),
     CURIOUS("curious", "Curious"),
     THINKING("thinking", "Thinking"),
     LISTENING("listening", "Listening"),

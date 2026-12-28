@@ -21,14 +21,14 @@ import com.vaani.assistant.data.model.AppThemeId
  * CompositionLocal forcing instant, reliable recomposition of every screen
  * whenever the user switches Light ↔ Dark or picks a new Studio Palette.
  */
-val LocalAppTheme = staticCompositionLocalOf { AppThemeId.IVORY_LIGHT }
+val LocalAppTheme = staticCompositionLocalOf { AppThemeId.LAVENDER_SILK }
 
 /**
- * Reactive Studio color palette inspired by Apple / Notion Porcelain Studio (Light)
- * and Linear / Obsidian Studio (Dark).
+ * Reactive Studio color palette inspired by designer editorial interfaces:
+ * Lavender Silk / Porcelain (Light) and Plum Dusk / Obsidian (Dark).
  */
 object VaaniColors {
-    var activeTheme by mutableStateOf(AppThemeId.IVORY_LIGHT)
+    var activeTheme by mutableStateOf(AppThemeId.LAVENDER_SILK)
         private set
 
     fun applyTheme(theme: AppThemeId) {
@@ -39,19 +39,19 @@ object VaaniColors {
     val Background: Color get() = Color(activeTheme.bgHex)
     val Surface: Color get() = Color(activeTheme.surfaceHex)
     val SurfaceElevated: Color get() = Color(activeTheme.elevatedHex)
-    val SurfaceInput: Color get() = if (activeTheme.isLight) Color(0xFFF3F2EE) else Color(0xFF1A1E26)
-    val GlassSurface: Color get() = if (activeTheme.isLight) Color(0xEFFFFFFF) else Color(0xD915181F)
-    val GlassDock: Color get() = if (activeTheme.isLight) Color(0xF5FFFFFF) else Color(0xE6171A22)
+    val SurfaceInput: Color get() = if (activeTheme.isLight) Color(0xFFF2EEF7) else Color(0xFF1A1E26)
+    val GlassSurface: Color get() = if (activeTheme.isLight) Color(0xF2FFFFFF) else Color(0xE015181F)
+    val GlassDock: Color get() = if (activeTheme.isLight) Color(0xF7FFFFFF) else Color(0xEA171A22)
     val Border: Color get() = Color(activeTheme.borderHex)
     val BorderSubtle: Color get() = if (activeTheme.isLight) {
-        Color(0xFF161513).copy(alpha = 0.08f)
+        Color(0xFF1E1729).copy(alpha = 0.08f)
     } else {
-        Color(0xFFFFFFFF).copy(alpha = 0.08f)
+        Color(0xFFFFFFFF).copy(alpha = 0.09f)
     }
     val CardShadow: Color get() = if (activeTheme.isLight) {
-        Color(0xFF1B1915).copy(alpha = 0.07f)
+        Color(0xFF281845).copy(alpha = 0.07f)
     } else {
-        Color.Black.copy(alpha = 0.42f)
+        Color.Black.copy(alpha = 0.45f)
     }
 
     val Bone: Color get() = Color(activeTheme.primaryHex)

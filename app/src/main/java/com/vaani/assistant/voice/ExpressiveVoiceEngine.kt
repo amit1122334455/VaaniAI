@@ -442,6 +442,8 @@ class ExpressiveVoiceEngine(
             AvatarEmotion.SLEEPY -> Triple(0.74, 0.10, 0.92)
             AvatarEmotion.SAD -> Triple(0.66, 0.14, 0.95)
             AvatarEmotion.LAUGH -> Triple(0.56, 0.22, 1.00)
+            AvatarEmotion.PLAYFUL -> Triple(0.58, 0.21, 1.00)
+            AvatarEmotion.ANGRY -> Triple(0.60, 0.19, 0.98)
             AvatarEmotion.HAPPY -> Triple(0.62, 0.16, 0.99)
             AvatarEmotion.SURPRISED -> Triple(0.55, 0.20, 1.00)
             else -> Triple(0.65, 0.14, 0.97)
@@ -629,6 +631,8 @@ class ExpressiveVoiceEngine(
 
         val (pitch, rate) = when (emotion) {
             AvatarEmotion.LAUGH -> 1.18f to 1.09f
+            AvatarEmotion.PLAYFUL -> 1.17f to 1.05f
+            AvatarEmotion.ANGRY -> 1.06f to 1.03f
             AvatarEmotion.SHY -> 1.15f to 0.93f
             AvatarEmotion.LOVE -> 1.13f to 0.96f
             AvatarEmotion.HAPPY -> 1.12f to 1.04f
@@ -661,6 +665,8 @@ class ExpressiveVoiceEngine(
         }
         val feeling = when (emotion) {
             AvatarEmotion.LAUGH -> "laughing softly with a cute natural giggle and bright cheerful smile"
+            AvatarEmotion.PLAYFUL -> "speaking playfully and teasingly with a cheeky smile"
+            AvatarEmotion.ANGRY -> "speaking in a cute mock-annoyed pouting tone while teasing softly"
             AvatarEmotion.SHY -> "speaking shyly, softly, slightly blushing with a gentle adorable smile"
             AvatarEmotion.LOVE -> "speaking warmly, affectionately, with a tender smile"
             AvatarEmotion.HAPPY -> "smiling brightly, sounding happy and upbeat"

@@ -152,23 +152,26 @@ class AppPreferences(private val context: Context) {
                 .apply()
         }
 
-    // 3D VRM / Built-in 3D Anime / 2D Anime Avatar Mode
+    // 3D VRM / 2D Anime Avatar Mode (v10.0 defaults to bespoke pixel-consistent Lavender Bhumika 2D!)
     var avatarMode: AvatarMode
         get() {
-            if (!prefs.getBoolean(KEY_MIGRATED_V9_3D, false)) {
+            if (!prefs.getBoolean(KEY_MIGRATED_V10_LAVENDER, false)) {
                 prefs.edit()
-                    .putString(KEY_AVATAR_MODE, AvatarMode.VRM_3D.name)
-                    .putBoolean(KEY_MIGRATED_V9_3D, true)
+                    .putString(KEY_AVATAR_MODE, AvatarMode.ANIME_2D.name)
+                    .putString(KEY_THEME, AppThemeId.LAVENDER_SILK.name)
+                    .putString(KEY_FRAME, AvatarFrame.ROUNDED.name)
+                    .putString(KEY_CHARACTER, CharacterId.BHUMIKA.name)
+                    .putBoolean(KEY_MIGRATED_V10_LAVENDER, true)
                     .apply()
-                return AvatarMode.VRM_3D
+                return AvatarMode.ANIME_2D
             }
-            val raw = prefs.getString(KEY_AVATAR_MODE, AvatarMode.VRM_3D.name)
-            return AvatarMode.entries.firstOrNull { it.name == raw } ?: AvatarMode.VRM_3D
+            val raw = prefs.getString(KEY_AVATAR_MODE, AvatarMode.ANIME_2D.name)
+            return AvatarMode.entries.firstOrNull { it.name == raw } ?: AvatarMode.ANIME_2D
         }
         set(value) {
             prefs.edit()
                 .putString(KEY_AVATAR_MODE, value.name)
-                .putBoolean(KEY_MIGRATED_V9_3D, true)
+                .putBoolean(KEY_MIGRATED_V10_LAVENDER, true)
                 .apply()
         }
 
@@ -185,23 +188,26 @@ class AppPreferences(private val context: Context) {
     val hasCustomVrm: Boolean
         get() = customVrmFile.exists() && customVrmFile.length() > 1024L
 
-    // Theme & Character Customization (defaults to crisp Porcelain Light Studio in v4.0)
+    // Theme & Character Customization (defaults to Lavender Silk matching Bhumika's portrait in v10.0)
     var appTheme: AppThemeId
         get() {
-            if (!prefs.getBoolean(KEY_MIGRATED_V4_LIGHT, false)) {
+            if (!prefs.getBoolean(KEY_MIGRATED_V10_LAVENDER, false)) {
                 prefs.edit()
-                    .putString(KEY_THEME, AppThemeId.IVORY_LIGHT.name)
-                    .putBoolean(KEY_MIGRATED_V4_LIGHT, true)
+                    .putString(KEY_AVATAR_MODE, AvatarMode.ANIME_2D.name)
+                    .putString(KEY_THEME, AppThemeId.LAVENDER_SILK.name)
+                    .putString(KEY_FRAME, AvatarFrame.ROUNDED.name)
+                    .putString(KEY_CHARACTER, CharacterId.BHUMIKA.name)
+                    .putBoolean(KEY_MIGRATED_V10_LAVENDER, true)
                     .apply()
-                return AppThemeId.IVORY_LIGHT
+                return AppThemeId.LAVENDER_SILK
             }
-            val raw = prefs.getString(KEY_THEME, AppThemeId.IVORY_LIGHT.name)
-            return AppThemeId.entries.firstOrNull { it.name == raw } ?: AppThemeId.IVORY_LIGHT
+            val raw = prefs.getString(KEY_THEME, AppThemeId.LAVENDER_SILK.name)
+            return AppThemeId.entries.firstOrNull { it.name == raw } ?: AppThemeId.LAVENDER_SILK
         }
         set(value) {
             prefs.edit()
                 .putString(KEY_THEME, value.name)
-                .putBoolean(KEY_MIGRATED_V4_LIGHT, true)
+                .putBoolean(KEY_MIGRATED_V10_LAVENDER, true)
                 .apply()
         }
 
@@ -221,8 +227,8 @@ class AppPreferences(private val context: Context) {
 
     var avatarFrame: AvatarFrame
         get() {
-            val raw = prefs.getString(KEY_FRAME, AvatarFrame.CIRCLE.name)
-            return AvatarFrame.entries.firstOrNull { it.name == raw } ?: AvatarFrame.CIRCLE
+            val raw = prefs.getString(KEY_FRAME, AvatarFrame.ROUNDED.name)
+            return AvatarFrame.entries.firstOrNull { it.name == raw } ?: AvatarFrame.ROUNDED
         }
         set(value) = prefs.edit().putString(KEY_FRAME, value.name).apply()
 
@@ -282,6 +288,7 @@ class AppPreferences(private val context: Context) {
         private const val KEY_MIGRATED_BHUMIKA = "name_migrated_bhumika"
         private const val KEY_AVATAR_MODE = "avatar_mode"
         private const val KEY_MIGRATED_V9_3D = "ui_v9_builtin_3d_migrated"
+        private const val KEY_MIGRATED_V10_LAVENDER = "ui_v10_lavender_2d_migrated"
         private const val KEY_VRM_NAME = "vrm_model_name"
         private const val KEY_THEME = "app_theme"
         private const val KEY_MIGRATED_V4_LIGHT = "ui_v4_porcelain_migrated"

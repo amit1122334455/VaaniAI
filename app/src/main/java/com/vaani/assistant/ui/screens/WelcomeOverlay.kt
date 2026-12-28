@@ -95,7 +95,7 @@ fun WelcomeOverlay(
                     mouthAmplitude = 0f,
                     listeningRms = 0f,
                     characterId = selectedCharacter,
-                    size = 160.dp
+                    size = 200.dp
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(

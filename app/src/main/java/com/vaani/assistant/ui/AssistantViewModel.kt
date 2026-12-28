@@ -270,20 +270,25 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun testVoiceMood(mood: AvatarEmotion) {
+        val nick = prefs.userNickname.ifBlank { "Sir ji" }
         val isHindi = prefs.voiceLanguage == com.vaani.assistant.data.model.VoiceLanguage.HINDI
         val sampleLine = if (isHindi) {
             when (mood) {
-                AvatarEmotion.LAUGH -> "हेहे... तुम भी ना, सच में बहुत प्यारे हो। मुझे हँसी आ रही है।"
-                AvatarEmotion.SHY -> "अरे... ऐसे मत देखो ना, मुझे थोड़ी शर्म आ रही है..."
-                AvatarEmotion.LOVE -> "तुम बहुत अच्छे हो... मैं हमेशा तुम्हारे साथ हूँ।"
-                else -> "नमस्ते... आज तुम्हारा दिन कैसा चल रहा है?"
+                AvatarEmotion.LAUGH -> "हेहे... $nick भी ना, सच में बहुत प्यारे हो। मुझे हँसी आ रही है।"
+                AvatarEmotion.SHY -> "अरे $nick... ऐसे मत देखो ना, मुझे थोड़ी शर्म आ रही है..."
+                AvatarEmotion.LOVE -> "तुम बहुत अच्छे हो $nick... मैं हमेशा तुम्हारे साथ हूँ।"
+                AvatarEmotion.PLAYFUL -> "अच्छा जी... बड़े स्मार्ट बन रहे हो $nick, पकड़ लिया मैंने।"
+                AvatarEmotion.ANGRY -> "हम्म... $nick मुझे इतना मत छेड़ो ना, मैं नाराज़ हो जाऊँगी।"
+                else -> "नमस्ते $nick... आज तुम्हारा दिन कैसा चल रहा है?"
             }
         } else {
             when (mood) {
-                AvatarEmotion.LAUGH -> "Hehe... tum bhi na, sach mein bahut funny ho. Mujhe hansi aa rahi hai."
-                AvatarEmotion.SHY -> "Arrey... aise mat dekho na, mujhe thodi sharm aa rahi hai..."
-                AvatarEmotion.LOVE -> "Aww, tum bahut pyaare ho... main hamesha tumhare saath hoon."
-                else -> "Hmm... hi, aaj tumhara din kaisa chal raha hai?"
+                AvatarEmotion.LAUGH -> "Hehe... $nick bhi na, sach mein bahut funny ho. Mujhe hansi aa rahi hai."
+                AvatarEmotion.SHY -> "Arrey $nick... aise mat dekho na, mujhe thodi sharm aa rahi hai..."
+                AvatarEmotion.LOVE -> "Aww, tum bahut pyaare ho $nick... main hamesha tumhare saath hoon."
+                AvatarEmotion.PLAYFUL -> "Achha ji... bade smart ban rahe ho $nick, pakad liya maine."
+                AvatarEmotion.ANGRY -> "Hmph... $nick mujhe itna mat chhedo na, main naraz ho jaungi."
+                else -> "Hmm... hi $nick, aaj tumhara din kaisa chal raha hai?"
             }
         }
         _currentEmotion.value = mood

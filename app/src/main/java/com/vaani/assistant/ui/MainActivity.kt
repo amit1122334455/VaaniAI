@@ -142,13 +142,15 @@ enum class AppTab(val label: String, val icon: ImageVector) {
 }
 
 private fun togglePairedTheme(current: AppThemeId): AppThemeId = when (current) {
+    AppThemeId.LAVENDER_SILK -> AppThemeId.LAVENDER_DUSK
     AppThemeId.IVORY_LIGHT -> AppThemeId.MATTE_EDITORIAL
     AppThemeId.SAKURA_LIGHT -> AppThemeId.SAKURA_NIGHT
     AppThemeId.FROST_LIGHT -> AppThemeId.MIDNIGHT_OCEAN
+    AppThemeId.LAVENDER_DUSK -> AppThemeId.LAVENDER_SILK
     AppThemeId.MATTE_EDITORIAL -> AppThemeId.IVORY_LIGHT
     AppThemeId.SAKURA_NIGHT -> AppThemeId.SAKURA_LIGHT
     AppThemeId.MIDNIGHT_OCEAN -> AppThemeId.FROST_LIGHT
-    else -> AppThemeId.IVORY_LIGHT
+    else -> AppThemeId.LAVENDER_SILK
 }
 
 class MainActivity : ComponentActivity() {
@@ -578,9 +580,9 @@ private fun CompanionTabContent(
     val listState = rememberLazyListState()
 
     val targetAvatarSize = when {
-        imeOpen -> 82.dp
-        messages.isEmpty() -> 182.dp
-        else -> 108.dp
+        imeOpen -> 84.dp
+        messages.isEmpty() -> 288.dp
+        else -> 118.dp
     }
     val avatarSize by animateDpAsState(
         targetValue = targetAvatarSize,
@@ -714,32 +716,28 @@ private fun CompanionTabContent(
             }
         }
 
-        // ─── Companion Hero Stage Card ──────────────────────────────────
+        // ─── Companion Hero Stage Card (Editorial Full-Width Showcase) ──
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .studioCard(cornerRadius = 26.dp, elevation = 12.dp)
-        ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            VaaniColors.DustyRed.copy(alpha = if (VaaniColors.IsLight) 0.08f else 0.14f),
-                            Color.Transparent
-                        )
-                    )
-                )
-                .animateContentSize(spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow))
-                .padding(vertical = if (imeOpen) 8.dp else 14.dp, horizontal = 14.dp),
-            contentAlignment = Alignment.Center
+                .studioCard(cornerRadius = 28.dp, elevation = 14.dp)
         ) {
             if (messages.isNotEmpty() && !imeOpen) {
-                // Compact horizontal studio strip when chatting
+                // Sleek horizontal portrait strip while chatting
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(
+                                    VaaniColors.DustyRed.copy(alpha = if (VaaniColors.IsLight) 0.06f else 0.12f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                        .animateContentSize(spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow))
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CompanionAvatarSlot(
@@ -750,6 +748,7 @@ private fun CompanionTabContent(
                         speechAmp = speechAmp,
                         rmsLevel = rmsLevel,
                         size = avatarSize,
+                        fullStage = false,
                         onTap = onAvatarTap,
                         onDoubleTap = onAvatarDoubleTap
                     )
@@ -764,19 +763,23 @@ private fun CompanionTabContent(
                         Spacer(Modifier.height(6.dp))
                         Text(
                             text = when (voicePhase) {
-                                VoicePhase.LISTENING -> "Sun rahi hoon..."
+                                VoicePhase.LISTENING -> "Sun rahi hoon ${settings.userNickname}..."
                                 VoicePhase.THINKING -> "Soch rahi hoon..."
                                 VoicePhase.SPEAKING -> "Bol rahi hoon..."
-                                VoicePhase.IDLE -> "Tap portrait to interact"
+                                VoicePhase.IDLE -> "Tap portrait to talk or tease"
                             },
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                             color = VaaniColors.Taupe
                         )
                     }
                 }
-            } else {
-                // Full vertical Hero Stage
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            } else if (imeOpen) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     CompanionAvatarSlot(
                         settings = settings,
                         customVrmFile = customVrmFile,
@@ -785,23 +788,84 @@ private fun CompanionTabContent(
                         speechAmp = speechAmp,
                         rmsLevel = rmsLevel,
                         size = avatarSize,
+                        fullStage = false,
                         onTap = onAvatarTap,
                         onDoubleTap = onAvatarDoubleTap
                     )
-                    AnimatedVisibility(visible = !imeOpen, enter = fadeIn(), exit = fadeOut()) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Spacer(Modifier.height(8.dp))
-                            MoodStatusBadge(
-                                voicePhase = voicePhase,
-                                currentEmotion = currentEmotion,
-                                handsFreeActive = handsFreeActive,
-                                compact = false
-                            )
-                        }
+                    Spacer(Modifier.width(12.dp))
+                    MoodStatusBadge(
+                        voicePhase = voicePhase,
+                        currentEmotion = currentEmotion,
+                        handsFreeActive = handsFreeActive,
+                        compact = true
+                    )
+                }
+            } else {
+                // Big, breathtaking editorial full-width Hero Portrait Stage!
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(targetAvatarSize)
+                        .background(Color(0xFFF8F4F1))
+                ) {
+                    CompanionAvatarSlot(
+                        settings = settings,
+                        customVrmFile = customVrmFile,
+                        currentEmotion = currentEmotion,
+                        voicePhase = voicePhase,
+                        speechAmp = speechAmp,
+                        rmsLevel = rmsLevel,
+                        size = avatarSize,
+                        fullStage = true,
+                        onTap = onAvatarTap,
+                        onDoubleTap = onAvatarDoubleTap
+                    )
+                    // Floating translucent glass pill on bottom-center over her portrait
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 12.dp)
+                            .shadow(8.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.14f), spotColor = Color.Black.copy(alpha = 0.14f))
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.88f))
+                            .border(0.8.dp, Color.White, CircleShape)
+                    ) {
+                        MoodStatusBadge(
+                            voicePhase = voicePhase,
+                            currentEmotion = currentEmotion,
+                            handsFreeActive = handsFreeActive,
+                            compact = false
+                        )
+                    }
+                    // Minimal top-left identity tag
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(12.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF1E1729).copy(alpha = 0.62f))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (settings.hasApiKey) Color(0xFF4ADE80) else Color(0xFFFBBF24))
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "${settings.assistantName} • ${settings.userNickname}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.2.sp
+                            ),
+                            color = Color.White
+                        )
                     }
                 }
             }
-        }
         }
 
         // ─── Conversation or Bento Quick Starters ───────────────────────
@@ -1010,6 +1074,7 @@ private fun CompanionAvatarSlot(
     speechAmp: Float,
     rmsLevel: Float,
     size: androidx.compose.ui.unit.Dp,
+    fullStage: Boolean = false,
     onTap: () -> Unit,
     onDoubleTap: () -> Unit
 ) {
@@ -1039,6 +1104,7 @@ private fun CompanionAvatarSlot(
             pose = settings.avatarPose,
             characterId = settings.characterId,
             size = size,
+            fullStage = fullStage,
             onTap = onTap,
             onDoubleTap = onDoubleTap
         )
@@ -1053,7 +1119,9 @@ private fun MoodStatusBadge(
     compact: Boolean
 ) {
     val moodColor = when (if (voicePhase == VoicePhase.LISTENING) AvatarEmotion.LISTENING else currentEmotion) {
-        AvatarEmotion.SHY, AvatarEmotion.LOVE -> VaaniColors.DustyRed
+        AvatarEmotion.SHY, AvatarEmotion.LOVE -> Color(0xFFD14B86)
+        AvatarEmotion.PLAYFUL -> VaaniColors.DustyRed
+        AvatarEmotion.ANGRY -> Color(0xFFD45263)
         AvatarEmotion.LAUGH, AvatarEmotion.HAPPY -> VaaniColors.Sage
         AvatarEmotion.LISTENING -> VaaniColors.DustyRed
         AvatarEmotion.THINKING -> VaaniColors.Ochre

@@ -14,7 +14,7 @@ data class ParsedEmotionText(
 object EmotionParser {
 
     private val leadingTagRegex = Regex("^\\s*\\[([a-z_]+)\\]\\s*", RegexOption.IGNORE_CASE)
-    private val anyTagRegex = Regex("\\[(happy|laugh|giggle|shy|blush|love|warm|curious|surprised|sleepy|sad|calm|smile|idle)\\]", RegexOption.IGNORE_CASE)
+    private val anyTagRegex = Regex("\\[(happy|laugh|giggle|shy|blush|love|warm|curious|surprised|sleepy|sad|angry|annoyed|pout|jealous|playful|wink|tease|calm|smile|idle)\\]", RegexOption.IGNORE_CASE)
 
     fun parse(raw: String): ParsedEmotionText {
         val trimmed = raw.trim()
@@ -38,12 +38,14 @@ object EmotionParser {
     private fun tagToEmotion(tag: String): AvatarEmotion? = when (tag.lowercase()) {
         "laugh", "giggle", "funny" -> AvatarEmotion.LAUGH
         "shy", "blush", "embarrassed" -> AvatarEmotion.SHY
-        "love", "warm", "aww", "sweet", "cute" -> AvatarEmotion.LOVE
-        "happy", "smile", "cheerful", "excited" -> AvatarEmotion.HAPPY
-        "curious", "hmm" -> AvatarEmotion.CURIOUS
-        "surprised", "wow", "oh" -> AvatarEmotion.SURPRISED
+        "love", "warm", "aww", "sweet", "cute", "affection" -> AvatarEmotion.LOVE
+        "happy", "smile", "cheerful", "excited", "proud" -> AvatarEmotion.HAPPY
+        "playful", "wink", "tease", "mischievous", "silly" -> AvatarEmotion.PLAYFUL
+        "angry", "annoyed", "pout", "jealous", "mad", "grumpy" -> AvatarEmotion.ANGRY
+        "curious", "hmm", "thinking" -> AvatarEmotion.CURIOUS
+        "surprised", "wow", "oh", "shocked" -> AvatarEmotion.SURPRISED
         "sleepy", "tired", "night" -> AvatarEmotion.SLEEPY
-        "sad", "sorry", "soft" -> AvatarEmotion.SAD
+        "sad", "sorry", "soft", "cry" -> AvatarEmotion.SAD
         "calm", "idle", "neutral" -> AvatarEmotion.IDLE
         else -> null
     }
@@ -53,9 +55,13 @@ object EmotionParser {
         return when {
             low.containsAny("haha", "hehe", "hihi", "lol", "😂", "😄", "🤣", "giggle", "hass", "hasne", "mazaa") ->
                 AvatarEmotion.LAUGH
+            low.containsAny("gussa", "naraz", "hmpf", "hmph", "pout", "😤", "😠", "😡", "jealous", "jalan", "jao mat") ->
+                AvatarEmotion.ANGRY
+            low.containsAny("wink", "😉", "😜", "😝", "chhed", "naught", "tease", "pakad liya") ->
+                AvatarEmotion.PLAYFUL
             low.containsAny("sharm", "blush", "shy", "🤭", "😳", "🙈", "arrey nahi", "uff", "chup", "tareef") ->
                 AvatarEmotion.SHY
-            low.containsAny("aww", "sweet", "pyaar", "love", "cute", "❤️", "💖", "🥰", "miss you", "best friend") ->
+            low.containsAny("aww", "sweet", "pyaar", "love", "cute", "jaan", "❤️", "💖", "🥰", "miss you", "best friend") ->
                 AvatarEmotion.LOVE
             low.containsAny("wow", "whoa", "sach mein", "seriously", "oh!", "😮", "😲") ->
                 AvatarEmotion.SURPRISED
