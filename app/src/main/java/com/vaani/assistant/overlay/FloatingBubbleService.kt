@@ -231,11 +231,19 @@ class FloatingBubbleService : Service() {
     }
 
     private fun wakeBubble() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            uiHandler.post { wakeBubble() }
+            return
+        }
         uiHandler.removeCallbacks(idleDimRunnable)
         bubbleView?.animate()?.alpha(1f)?.setDuration(140L)?.start()
     }
 
     private fun scheduleIdleDim() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            uiHandler.post { scheduleIdleDim() }
+            return
+        }
         uiHandler.removeCallbacks(idleDimRunnable)
         if (!liveLoopActive && activeTaskJob?.isActive != true) {
             uiHandler.postDelayed(idleDimRunnable, 3800L)
@@ -243,6 +251,10 @@ class FloatingBubbleService : Service() {
     }
 
     private fun setOrbState(state: OrbState) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            uiHandler.post { setOrbState(state) }
+            return
+        }
         bubbleView?.setState(state)
         if (state == OrbState.IDLE) scheduleIdleDim() else wakeBubble()
     }
@@ -327,7 +339,7 @@ class FloatingBubbleService : Service() {
         val history = app.chatStore.loadMessages()
         val userMsg = ChatMessage(role = MessageRole.USER, text = clean)
         val updatedHistory = history + userMsg
-        app.chatStore.saveMessages(updatedHistory)
+        scope.launch(Dispatchers.IO) { app.chatStore.saveMessages(updatedHistory) }
 
         activeTaskJob?.cancel()
         activeTaskJob = scope.launch {
@@ -363,9 +375,11 @@ class FloatingBubbleService : Service() {
                 isOffline = response.isOffline,
                 isError = response.isError
             )
-            // Always log result (including real error text!) so user can inspect in app;
+            // Always log result off main thread (including real error text!) so user can inspect in app;
             // AgentOrchestrator already excludes isError messages from LLM history!
-            app.chatStore.saveMessages(updatedHistory + botMsg)
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                app.chatStore.saveMessages(updatedHistory + botMsg)
+            }
 
             if (response.pendingConfirmation != null) {
                 val pending = response.pendingConfirmation
@@ -749,7 +763,8 @@ class FloatingBubbleService : Service() {
             style = newStyle
             if (newStyle == BubbleStyle.MINI_AVATAR && avatarBmp == null) {
                 runCatching {
-                    val decoded = BitmapFactory.decodeResource(resources, R.drawable.vaani_base)
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                    val decoded = BitmapFactory.decodeResource(resources, R.drawable.vaani_base, opts)
                     avatarBmp = decoded
                     avatarShader = BitmapShader(decoded, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
                     avatarPaint.shader = avatarShader

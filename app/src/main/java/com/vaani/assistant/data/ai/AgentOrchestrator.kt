@@ -13,6 +13,7 @@ import com.vaani.assistant.tools.OfflineCommandRouter
 import com.vaani.assistant.tools.PhoneToolExecutor
 import com.vaani.assistant.tools.ToolRegistry
 import com.vaani.assistant.voice.EmotionParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
@@ -112,6 +113,8 @@ class AgentOrchestrator(
                     shortErrorLabel = "No Internet"
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             // Automatic cross-provider failover if Gemini hit quota/limit & user saved a Groq/OpenRouter key!
             val backupRes = tryCrossProviderFallback(provider, cleanInput, history, onStepUpdate, quietMode)
@@ -159,6 +162,8 @@ class AgentOrchestrator(
         for ((idx, modelId) in candidates.withIndex()) {
             try {
                 return runGeminiLoop(userText, history, apiKey, modelId, onStepUpdate, quietMode)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: IOException) {
                 throw e
             } catch (e: Exception) {
@@ -170,7 +175,7 @@ class AgentOrchestrator(
                 if (!retryable) throw e
                 lastError = e
                 if (idx < candidates.lastIndex) {
-                    onStepUpdate?.invoke("Switching model…")
+                    emitStep(onStepUpdate, "Switching model…")
                     kotlinx.coroutines.delay(if (msg.contains("429")) 550L else 250L)
                 }
             }
@@ -197,6 +202,8 @@ class AgentOrchestrator(
         for ((idx, modelId) in candidates.withIndex()) {
             try {
                 return runOpenAiLoop(AiProvider.GROQ, userText, history, apiKey, modelId, onStepUpdate, quietMode)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: IOException) {
                 throw e
             } catch (e: Exception) {
@@ -207,7 +214,7 @@ class AgentOrchestrator(
                 if (!retryable) throw e
                 lastError = e
                 if (idx < candidates.lastIndex) {
-                    onStepUpdate?.invoke("Switching Groq model…")
+                    emitStep(onStepUpdate, "Switching Groq model…")
                     kotlinx.coroutines.delay(if (msg.contains("429")) 450L else 200L)
                 }
             }
@@ -228,13 +235,16 @@ class AgentOrchestrator(
             if (altKey.isBlank()) continue
             val altModel = preferences.getModel(alt)
             val ok = runCatching {
-                onStepUpdate?.invoke("Using ${alt.displayName} backup…")
+                emitStep(onStepUpdate, "Using ${alt.displayName} backup…")
                 if (alt == AiProvider.GROQ) {
                     runGroqWithFallback(userText, history, altKey, altModel, onStepUpdate, quietMode)
                 } else {
                     runOpenAiLoop(alt, userText, history, altKey, altModel, onStepUpdate, quietMode)
                 }
-            }.getOrNull()
+            }.getOrElse { e ->
+                if (e is CancellationException) throw e
+                null
+            }
             if (ok != null) return ok
         }
         return null
@@ -425,7 +435,7 @@ Rules:
                     )
                 }
 
-                onStepUpdate?.invoke(describeToolStep(name, args))
+                emitStep(onStepUpdate, describeToolStep(name, args))
                 val result = toolExecutor.executeSuspend(name, args)
                 actions.add(result.toActionRecord())
                 responseParts.put(
@@ -547,7 +557,7 @@ Rules:
                     )
                 }
 
-                onStepUpdate?.invoke(describeToolStep(name, args))
+                emitStep(onStepUpdate, describeToolStep(name, args))
                 val result = toolExecutor.executeSuspend(name, args)
                 actions.add(result.toActionRecord())
                 messages.put(
@@ -582,6 +592,11 @@ Rules:
             "Task complete ho gaya."
         }
         return AgentResponse(fallback, actions)
+    }
+
+    private suspend fun emitStep(cb: ((String) -> Unit)?, step: String) {
+        if (cb == null) return
+        withContext(Dispatchers.Main) { cb(step) }
     }
 
     private fun describeToolStep(name: String, args: JSONObject): String = when (name) {
