@@ -82,6 +82,8 @@ import com.vaani.assistant.data.model.VoiceEngine
 import com.vaani.assistant.data.model.VoiceLanguage
 import com.vaani.assistant.data.model.VoicePhase
 import com.vaani.assistant.notifications.VaaniNotificationService
+import com.vaani.assistant.shizuku.ShizukuStatus
+import com.vaani.assistant.shizuku.VaaniShizukuBridge
 import com.vaani.assistant.ui.SettingsUiState
 import com.vaani.assistant.ui.components.BubbleStyleLivePreview
 import com.vaani.assistant.ui.components.StudioBadge
@@ -1238,6 +1240,31 @@ private fun StudioAccessTab(
                     context.startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }.onFailure {
                     context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            StudioInsetDivider()
+            val shizukuStatus = remember(permReadyCount, accessOk, batteryOk) { VaaniShizukuBridge.status(context) }
+            InsetPermissionRow(
+                title = "Shizuku Power Mode",
+                subtitle = "Optional boost for scroll, panel & call control",
+                granted = shizukuStatus == ShizukuStatus.READY,
+                actionLabel = shizukuStatus.label
+            ) {
+                when (shizukuStatus) {
+                    ShizukuStatus.NEEDS_PERMISSION -> VaaniShizukuBridge.requestPermission { }
+                    ShizukuStatus.NOT_RUNNING -> {
+                        val launch = context.packageManager.getLaunchIntentForPackage(VaaniShizukuBridge.SHIZUKU_PACKAGE)
+                        if (launch != null) context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                    ShizukuStatus.NOT_INSTALLED -> {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                    ShizukuStatus.READY -> Unit
                 }
             }
         }

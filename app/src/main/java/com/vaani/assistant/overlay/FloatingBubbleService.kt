@@ -118,6 +118,7 @@ class FloatingBubbleService : Service() {
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        activeInstance = this
         startForegroundNotification()
         if (!Settings.canDrawOverlays(this)) {
             stopSelf()
@@ -740,7 +741,25 @@ class FloatingBubbleService : Service() {
             runCatching { windowManager?.removeView(v) }
         }
         bubbleView = null
+        if (activeInstance === this) activeInstance = null
         (application as? VaaniApp)?.preferences?.bubbleEnabled = false
+    }
+
+    private fun setTouchPassthrough(enabled: Boolean) {
+        val view = bubbleView ?: return
+        val params = bubbleParams ?: return
+        uiHandler.post {
+            runCatching {
+                if (enabled) {
+                    params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                    view.alpha = 0.22f
+                } else {
+                    params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                    view.alpha = 0.96f
+                }
+                windowManager?.updateViewLayout(view, params)
+            }
+        }
     }
 
     // ─── Custom GPU-Animated Liquid Glass Soundwave Orb View ────────────
@@ -1026,6 +1045,39 @@ class FloatingBubbleService : Service() {
         @Volatile
         var isRunning: Boolean = false
             private set
+
+        @Volatile
+        private var activeInstance: FloatingBubbleService? = null
+
+        @Volatile
+        private var passthroughDepth: Int = 0
+
+        /**
+         * Temporarily marks the floating bubble untouchable while Accessibility or Shizuku
+         * injects taps, drags, or scroll gestures so the orb never intercepts them.
+         */
+        suspend fun <T> withTouchPassthrough(block: suspend () -> T): T {
+            val svc = activeInstance ?: return block()
+            val shouldEnable = synchronized(this) {
+                passthroughDepth++
+                passthroughDepth == 1
+            }
+            if (shouldEnable) {
+                svc.setTouchPassthrough(true)
+                delay(28L)
+            }
+            return try {
+                block()
+            } finally {
+                val shouldDisable = synchronized(this) {
+                    passthroughDepth = (passthroughDepth - 1).coerceAtLeast(0)
+                    passthroughDepth == 0
+                }
+                if (shouldDisable) {
+                    svc.setTouchPassthrough(false)
+                }
+            }
+        }
 
         fun refreshStyle(context: Context) {
             if (!isRunning) {

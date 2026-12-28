@@ -13,7 +13,9 @@ import android.util.Base64
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.vaani.assistant.overlay.FloatingBubbleService
 import com.vaani.assistant.overlay.LiveAgentOverlayController
+import com.vaani.assistant.shizuku.VaaniShizukuBridge
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -453,49 +455,77 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
 
         val m = resources.displayMetrics
-        val w = m.widthPixels.toFloat()
-        val h = m.heightPixels.toFloat()
+        val w = m.widthPixels
+        val h = m.heightPixels
         val isHorizontal = dir == "left" || dir == "right"
         val isReelsLike = activePkg.contains("instagram", true) ||
             activePkg.contains("tiktok", true) ||
             activePkg.contains("musically", true)
 
-        // Safe inner bounds avoiding status bar, gesture nav bar & Nothing OS side edge-back zone!
-        val (sx, sy, ex, ey) = when (dir) {
-            "up" -> listOf(w * 0.50f, h * 0.25f, w * 0.50f, h * 0.80f)
-            "left" -> listOf(w * 0.84f, h * 0.50f, w * 0.16f, h * 0.50f)
-            "right" -> listOf(w * 0.16f, h * 0.50f, w * 0.84f, h * 0.50f)
-            else -> listOf(w * 0.50f, h * 0.80f, w * 0.50f, h * 0.22f)
+        // Compute bounds-aware swipe INSIDE the actual scrollable container (safe margins for Nothing OS edge-back!)
+        val targetNode = if (!isReelsLike || isHorizontal) {
+            findLargestScrollable(root ?: initialRoot ?: return failJson("No active screen."), preferHorizontal = isHorizontal)
+        } else null
+        val targetBox = targetNode?.let {
+            val r = Rect()
+            it.getBoundsInScreen(r)
+            BoundsBox(r.left, r.top, r.right, r.bottom)
         }
+        val seg = ScrollGeometry.computeSwipeInside(targetBox, w, h, dir)
+        val sx = seg.x1.toFloat()
+        val sy = seg.y1.toFloat()
+        val ex = seg.x2.toFloat()
+        val ey = seg.y2.toFloat()
+
         val beforeHash = computeScreenFingerprint(root)
         val durationMs = if (isReelsLike || isHorizontal) 230L else 280L
 
         LiveAgentOverlayController.showSwipeTrail(this, sx, sy, ex, ey, "Scroll $dir")
         LiveAgentOverlayController.updateStep(this, "Scrolling $dir…")
 
-        // Strategy 1: Crisp touch gesture (prevents Instagram Reels horizontal DM swipe bug!)
-        val gestured = dispatchLinearSwipe(sx, sy, ex, ey, durationMs)
+        // Strategy 1: Crisp touch gesture with Floating Bubble touch-passthrough!
+        val gestured = FloatingBubbleService.withTouchPassthrough {
+            dispatchLinearSwipe(sx, sy, ex, ey, durationMs)
+        }
         if (gestured) {
-            delay(140L)
+            delay(130L)
             val afterRoot = rootInActiveWindow
             val afterHash = computeScreenFingerprint(afterRoot)
             if (afterHash != beforeHash || isReelsLike) {
                 return okJson("Scrolled $dir.")
             }
-            // Gesture reported onCompleted but screen didn't actually move → try Strategy 2 ACTION_SCROLL!
+            // Gesture completed but screen didn't move → try Strategy 2 exact directional ACTION_SCROLL!
             if (tryAccessibilityScroll(afterRoot ?: root, dir, isHorizontal)) {
                 return okJson("Scrolled $dir.")
             }
-            // Retry once with slightly wider/stronger fling for stubborn WebViews/RecyclerViews
-            val retryOk = dispatchLinearSwipe(sx, sy, ex, ey, 360L)
+            // Strategy 3: Shizuku elevated input swipe when Shizuku is running & authorized
+            if (VaaniShizukuBridge.isReady() &&
+                FloatingBubbleService.withTouchPassthrough {
+                    VaaniShizukuBridge.swipe(seg.x1, seg.y1, seg.x2, seg.y2, 300L)
+                }
+            ) {
+                return okJson("Scrolled $dir (Shizuku).")
+            }
+            // Final retry with stronger fling for stubborn WebViews/RecyclerViews
+            val retryOk = FloatingBubbleService.withTouchPassthrough {
+                dispatchLinearSwipe(sx, sy, ex, ey, 360L)
+            }
             return if (retryOk) okJson("Scrolled $dir.") else failJson("Screen did not scroll $dir.")
         }
 
-        // Strategy 2: ACTION_SCROLL fallback when gesture was cancelled by system
+        // Strategy 2: Exact directional ACTION_SCROLL fallback when gesture was cancelled by system
         if (tryAccessibilityScroll(root, dir, isHorizontal) && !(isReelsLike && !isHorizontal)) {
             return okJson("Scrolled $dir.")
         }
-        return failJson("Scroll gesture failed ($dir). Make sure Screen Control is active.")
+        // Strategy 3: Shizuku elevated input swipe fallback
+        if (VaaniShizukuBridge.isReady() &&
+            FloatingBubbleService.withTouchPassthrough {
+                VaaniShizukuBridge.swipe(seg.x1, seg.y1, seg.x2, seg.y2, 260L)
+            }
+        ) {
+            return okJson("Scrolled $dir (Shizuku).")
+        }
+        return failJson("Scroll gesture failed ($dir). Enable Screen Control or Shizuku in Studio → Access.")
     }
 
     private suspend fun dispatchLinearSwipe(sx: Float, sy: Float, ex: Float, ey: Float, durationMs: Long): Boolean {
@@ -515,11 +545,21 @@ class VaaniAccessibilityService : AccessibilityService() {
         // Never use ACTION_SCROLL_FORWARD on Instagram vertical Reels (slides sideways into DMs!)
         if (!horizontal && pkg.contains("instagram", true)) return false
         val scrollable = findLargestScrollable(root, preferHorizontal = horizontal) ?: return false
-        val action = when (dir) {
+        val exactAction = when (dir) {
+            "up" -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP
+            "down" -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN
+            "left" -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT
+            "right" -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT
+            else -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN
+        }
+        if (runCatching { scrollable.actionList.any { it.id == exactAction.id } && scrollable.performAction(exactAction.id) }.getOrDefault(false)) {
+            return true
+        }
+        val along = when (dir) {
             "up", "right" -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
             else -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
         }
-        return runCatching { scrollable.performAction(action) }.getOrDefault(false)
+        return runCatching { scrollable.performAction(along) }.getOrDefault(false)
     }
 
     /** Direct raw swipe gesture (exact fling for swipe up/down/left/right on Home/Reels/apps!). */
@@ -528,17 +568,20 @@ class VaaniAccessibilityService : AccessibilityService() {
         val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
         if (isBlockedPackage(pkg)) return failJson("Blocked on banking/UPI/wallet app for your safety.")
         val m = resources.displayMetrics
-        val w = m.widthPixels.toFloat()
-        val h = m.heightPixels.toFloat()
-        val (sx, sy, ex, ey) = when (dir) {
-            "up" -> listOf(w * 0.50f, h * 0.80f, w * 0.50f, h * 0.20f)
-            "down" -> listOf(w * 0.50f, h * 0.22f, w * 0.50f, h * 0.80f)
-            "left" -> listOf(w * 0.84f, h * 0.50f, w * 0.16f, h * 0.50f)
-            "right" -> listOf(w * 0.16f, h * 0.50f, w * 0.84f, h * 0.50f)
-            else -> listOf(w * 0.50f, h * 0.78f, w * 0.50f, h * 0.22f)
+        val w = m.widthPixels
+        val h = m.heightPixels
+        // For explicit "swipe up" = finger moves bottom→top (same geometry as scroll down); "swipe down" = top→bottom
+        val geomDir = when (dir) {
+            "up" -> "down"
+            "down" -> "up"
+            else -> dir
         }
-        LiveAgentOverlayController.showSwipeTrail(this, sx, sy, ex, ey, "Swipe $dir")
-        val ok = dispatchLinearSwipe(sx, sy, ex, ey, 220L)
+        val seg = ScrollGeometry.computeSwipeInside(null, w, h, geomDir)
+        LiveAgentOverlayController.showSwipeTrail(this, seg.x1.toFloat(), seg.y1.toFloat(), seg.x2.toFloat(), seg.y2.toFloat(), "Swipe $dir")
+        val ok = FloatingBubbleService.withTouchPassthrough {
+            dispatchLinearSwipe(seg.x1.toFloat(), seg.y1.toFloat(), seg.x2.toFloat(), seg.y2.toFloat(), 220L) ||
+                (VaaniShizukuBridge.isReady() && VaaniShizukuBridge.swipe(seg.x1, seg.y1, seg.x2, seg.y2, 220L))
+        }
         return if (ok) okJson("Swiped $dir.") else failJson("Swipe failed.")
     }
 
@@ -711,13 +754,18 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     // ─── Helpers ────────────────────────────────────────────────────────
 
-    private suspend fun performTapGesture(x: Float, y: Float, durationMs: Long = 55L): Boolean {
-        val path = Path().apply { moveTo(x, y) }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
-            .build()
-        return dispatchGestureAwait(gesture)
-    }
+    private suspend fun performTapGesture(x: Float, y: Float, durationMs: Long = 55L): Boolean =
+        FloatingBubbleService.withTouchPassthrough {
+            val path = Path().apply { moveTo(x, y) }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
+                .build()
+            dispatchGestureAwait(gesture) || (
+                VaaniShizukuBridge.isReady() &&
+                    if (durationMs >= 450L) VaaniShizukuBridge.longPress(x.toInt(), y.toInt(), durationMs)
+                    else VaaniShizukuBridge.tap(x.toInt(), y.toInt())
+                )
+        }
 
     private suspend fun dispatchGestureAwait(gesture: GestureDescription): Boolean {
         val deferred = CompletableDeferred<Boolean>()

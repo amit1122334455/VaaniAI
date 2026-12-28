@@ -26,6 +26,7 @@ import com.vaani.assistant.data.storage.AppPreferences
 import com.vaani.assistant.data.storage.MemoryStore
 import com.vaani.assistant.data.storage.NotesStore
 import com.vaani.assistant.notifications.VaaniNotificationService
+import com.vaani.assistant.shizuku.VaaniShizukuBridge
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
@@ -545,7 +546,15 @@ class PhoneToolExecutor(
     private suspend fun handleCallActionSuspend(answer: Boolean): ToolExecutionResult {
         val primary = handleCallAction(answer)
         if (primary.ok) return primary
-        // Final fallback for swipe-to-answer/decline handles on Nothing OS & Google Dialer
+        // Tier 2: Shizuku shell keyevent (works even if TelecomManager is restricted on OEM ROMs!)
+        if (VaaniShizukuBridge.isReady()) {
+            val shizukuOk = if (answer) VaaniShizukuBridge.answerCall() else VaaniShizukuBridge.endCall()
+            if (shizukuOk) {
+                val label = if (answer) "Answered call" else "Ended call"
+                return ok(if (answer) "answer_call" else "end_call", label, "$label (Shizuku).")
+            }
+        }
+        // Tier 3: Swipe-to-answer/decline handle fallback on Nothing OS & Google Dialer
         val a11y = VaaniAccessibilityService.instance ?: return primary
         val swiped = a11y.swipeHandleForCall(answer)
         return if (swiped) {

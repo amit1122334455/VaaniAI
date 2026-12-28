@@ -2,6 +2,7 @@ package com.vaani.assistant.tools
 
 import com.vaani.assistant.accessibility.VaaniAccessibilityService
 import com.vaani.assistant.data.model.ToolActionRecord
+import com.vaani.assistant.shizuku.VaaniShizukuBridge
 import org.json.JSONObject
 
 data class OfflineMatch(
@@ -433,30 +434,68 @@ object OfflineCommandRouter {
                 OfflineMatch(res.message, listOf(res.toActionRecord()))
             }
             ParsedIntent.NotificationPanel -> {
-                if (a11y == null) return a11yOffResult("Notification Panel")
-                val j = a11y.doGlobalAction("notifications")
-                OfflineMatch("Done.", listOf(ToolActionRecord("global_action", "Notification Panel", j.optBoolean("ok"), j.optString("message"))))
+                if (a11y != null) {
+                    val j = a11y.doGlobalAction("notifications")
+                    if (j.optBoolean("ok")) {
+                        return OfflineMatch("Done.", listOf(ToolActionRecord("global_action", "Notification Panel", true, j.optString("message"))))
+                    }
+                }
+                if (VaaniShizukuBridge.isReady() && VaaniShizukuBridge.expandNotifications()) {
+                    return OfflineMatch("Done.", listOf(ToolActionRecord("global_action", "Notification Panel", true, "Expanded via Shizuku.")))
+                }
+                a11yOffResult("Notification Panel")
             }
             ParsedIntent.QuickSettings -> {
-                if (a11y == null) return a11yOffResult("Quick Settings")
-                val j = a11y.doGlobalAction("quick_settings")
-                OfflineMatch("Done.", listOf(ToolActionRecord("global_action", "Quick Settings", j.optBoolean("ok"), j.optString("message"))))
+                if (a11y != null) {
+                    val j = a11y.doGlobalAction("quick_settings")
+                    if (j.optBoolean("ok")) {
+                        return OfflineMatch("Done.", listOf(ToolActionRecord("global_action", "Quick Settings", true, j.optString("message"))))
+                    }
+                }
+                if (VaaniShizukuBridge.isReady() && VaaniShizukuBridge.expandQuickSettings()) {
+                    return OfflineMatch("Done.", listOf(ToolActionRecord("global_action", "Quick Settings", true, "Expanded via Shizuku.")))
+                }
+                a11yOffResult("Quick Settings")
             }
             is ParsedIntent.Swipe -> {
-                if (a11y == null) return a11yOffResult("Swipe ${intent.direction.replaceFirstChar { it.uppercase() }}")
-                val j = a11y.swipeGesture(intent.direction)
-                OfflineMatch(
-                    if (j.optBoolean("ok")) "Done." else j.optString("message"),
-                    listOf(ToolActionRecord("scroll_screen", "Swipe ${intent.direction.replaceFirstChar { it.uppercase() }}", j.optBoolean("ok"), j.optString("message")))
-                )
+                if (a11y != null) {
+                    val j = a11y.swipeGesture(intent.direction)
+                    return OfflineMatch(
+                        if (j.optBoolean("ok")) "Done." else j.optString("message"),
+                        listOf(ToolActionRecord("scroll_screen", "Swipe ${intent.direction.replaceFirstChar { it.uppercase() }}", j.optBoolean("ok"), j.optString("message")))
+                    )
+                }
+                if (VaaniShizukuBridge.isReady()) {
+                    val ok = VaaniShizukuBridge.swipe(
+                        when (intent.direction) { "left" -> 900; "right" -> 180; else -> 540 },
+                        when (intent.direction) { "up" -> 1850; "down" -> 520; else -> 1200 },
+                        when (intent.direction) { "left" -> 180; "right" -> 900; else -> 540 },
+                        when (intent.direction) { "up" -> 520; "down" -> 1850; else -> 1200 },
+                        220L
+                    )
+                    return OfflineMatch(if (ok) "Done." else "Swipe failed.", listOf(ToolActionRecord("scroll_screen", "Swipe ${intent.direction}", ok, "Shizuku swipe")))
+                }
+                a11yOffResult("Swipe ${intent.direction.replaceFirstChar { it.uppercase() }}")
             }
             is ParsedIntent.Scroll -> {
-                if (a11y == null) return a11yOffResult("Scroll ${intent.direction.replaceFirstChar { it.uppercase() }}")
-                val j = a11y.scrollScreen(intent.direction)
-                OfflineMatch(
-                    if (j.optBoolean("ok")) "Done." else j.optString("message"),
-                    listOf(ToolActionRecord("scroll_screen", "Scroll ${intent.direction.replaceFirstChar { it.uppercase() }}", j.optBoolean("ok"), j.optString("message")))
-                )
+                if (a11y != null) {
+                    val j = a11y.scrollScreen(intent.direction)
+                    return OfflineMatch(
+                        if (j.optBoolean("ok")) "Done." else j.optString("message"),
+                        listOf(ToolActionRecord("scroll_screen", "Scroll ${intent.direction.replaceFirstChar { it.uppercase() }}", j.optBoolean("ok"), j.optString("message")))
+                    )
+                }
+                if (VaaniShizukuBridge.isReady()) {
+                    val ok = VaaniShizukuBridge.swipe(
+                        when (intent.direction) { "left" -> 900; "right" -> 180; else -> 540 },
+                        when (intent.direction) { "up" -> 550; "down" -> 1850; else -> 1200 },
+                        when (intent.direction) { "left" -> 180; "right" -> 900; else -> 540 },
+                        when (intent.direction) { "up" -> 1850; "down" -> 550; else -> 1200 },
+                        260L
+                    )
+                    return OfflineMatch(if (ok) "Done." else "Scroll failed.", listOf(ToolActionRecord("scroll_screen", "Scroll ${intent.direction}", ok, "Shizuku scroll")))
+                }
+                a11yOffResult("Scroll ${intent.direction.replaceFirstChar { it.uppercase() }}")
             }
             is ParsedIntent.GlobalAction -> {
                 if (a11y == null) return a11yOffResult(intent.label)
