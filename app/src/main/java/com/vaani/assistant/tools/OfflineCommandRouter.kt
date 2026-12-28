@@ -551,6 +551,15 @@ object OfflineCommandRouter {
             }
             is ParsedIntent.Scroll -> {
                 if (a11y != null) {
+                    val rawLow = rawInput.lowercase()
+                    val wantsSingle = rawLow.containsAny("ek baar", "once", "thoda", "थोड़ा", "next reel", "agla reel", "reel badlo", "previous reel", "pichla reel", "short")
+                    if (!wantsSingle && (intent.direction == "down" || intent.direction == "up") && a11y.isYouTubeForeground()) {
+                        val j = a11y.startAutoScroll(intent.direction)
+                        return OfflineMatch(
+                            "Auto-scrolling ${intent.direction}. Say 'ruko' to stop.",
+                            listOf(ToolActionRecord("scroll_screen", "Auto Scroll ${intent.direction}", j.optBoolean("ok"), j.optString("message")))
+                        )
+                    }
                     val j = a11y.scrollScreen(intent.direction)
                     return OfflineMatch(
                         if (j.optBoolean("ok")) "Done." else j.optString("message"),

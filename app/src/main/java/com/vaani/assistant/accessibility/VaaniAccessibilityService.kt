@@ -65,12 +65,13 @@ class VaaniAccessibilityService : AccessibilityService() {
             return failJson("Blocked on banking/UPI/wallet app for your safety.")
         }
         stopAutoScroll()
+        LiveAgentOverlayController.updateStep(this, "Auto-scrolling $dir • say 'ruko'")
         autoScrollJob = serviceScope.launch {
             while (isActive) {
                 val curPkg = rootInActiveWindow?.packageName?.toString().orEmpty()
                 if (isBlockedPackage(curPkg)) break
                 scrollScreen(dir, smoothSlow = true)
-                delay(1850L)
+                delay(1650L)
             }
         }
         return okJson("Smooth auto-scroll ($dir) started. Say 'ruko' or 'stop' anytime.")

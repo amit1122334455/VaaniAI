@@ -376,8 +376,17 @@ class FloatingBubbleService : Service() {
             clean = cmd
         }
 
-        val low = clean.lowercase()
-        if (low in setOf("stop", "ruko", "band karo", "bas karo", "bye", "so jao")) {
+        val low = clean.lowercase().replace(Regex("[.,!?।]+$"), "").trim()
+        if (low in setOf("stop", "ruk", "ruko", "ruk jao", "band karo", "bas", "bas karo", "bye", "so jao", "scroll stop", "scroll roko", "रुक", "रुको", "रुक जाओ", "स्टॉप", "बस")) {
+            val stoppedScroll = com.vaani.assistant.accessibility.VaaniAccessibilityService.instance?.stopAutoScroll() == true
+            if (stoppedScroll) {
+                LiveAgentOverlayController.showHud(
+                    context = this,
+                    mode = HudMode.DONE,
+                    title = "Scroll stopped ✓",
+                    autoHideMs = 1100L
+                )
+            }
             if (app.preferences.wakeWordMode) startWakeStandby() else stopLiveSession(silent = true)
             return
         }

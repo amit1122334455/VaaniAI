@@ -133,8 +133,17 @@ class AgentOrchestrator(
             }
         }
 
-        // If no API key is configured, return helpful setup note.
-        if (!preferences.hasActiveApiKey) {
+        // If the selected provider tab has no API key, automatically fall back to ANY ready key in the pool!
+        val activeHasKey = preferences.hasActiveApiKey
+        val safeInput = if (preferences.privacyShieldEnabled) PrivacyScrubber.scrub(cleanInput) else cleanInput
+        if (!activeHasKey) {
+            if (preferences.readyPoolCount() > 0) {
+                val pooled = tryCrossProviderFallback(preferences.provider, safeInput, history, onStepUpdate, quietMode)
+                if (pooled != null) {
+                    val parsedPooled = EmotionParser.parse(pooled.reply)
+                    return@withContext pooled.copy(reply = parsedPooled.cleanText, emotion = parsedPooled.emotion)
+                }
+            }
             return@withContext AgentResponse(
                 reply = "API key set nahi hai. Basic offline commands abhi bhi chalenge! Full AI ke liye Studio → AI mein key daalo.",
                 isOffline = true,
@@ -143,7 +152,6 @@ class AgentOrchestrator(
             )
         }
 
-        val safeInput = if (preferences.privacyShieldEnabled) PrivacyScrubber.scrub(cleanInput) else cleanInput
         val provider = preferences.provider
         val apiKey = preferences.activeApiKey
         val model = preferences.activeModel
@@ -207,14 +215,24 @@ class AgentOrchestrator(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // Automatic cross-provider failover if Gemini hit quota/limit & user saved a Groq/OpenRouter key!
+            if (lastFastestProvider == provider) lastFastestProvider = null
+            // Automatic cross-provider failover if active provider failed & user saved another key!
             val backupRes = tryCrossProviderFallback(provider, safeInput, history, onStepUpdate, quietMode)
             if (backupRes != null) {
                 backupRes
             } else {
                 val msg = e.message ?: "API error"
+                traceStore?.record(
+                    providerLabel = provider.displayName,
+                    toolName = "api_error",
+                    argsJson = JSONObject().put("model", model).toString(),
+                    latencyMs = 0L,
+                    success = false,
+                    detail = msg.take(160)
+                )
                 val shortLabel = when {
                     msg.contains("429") || msg.contains("quota", true) || msg.contains("rate", true) -> "Rate limit (429)"
+                    msg.contains("402") -> "Balance/Credit needed (402)"
                     msg.contains("401") || msg.contains("403") || msg.contains("API key", true) -> "Invalid API key"
                     msg.contains("404") || msg.contains("not found", true) -> "Model not found"
                     msg.contains("503") || msg.contains("500") || msg.contains("overload", true) -> "Server busy"
@@ -257,6 +275,14 @@ class AgentOrchestrator(
                 throw e
             } catch (e: Exception) {
                 val msg = e.message.orEmpty()
+                traceStore?.record(
+                    providerLabel = AiProvider.GEMINI.displayName,
+                    toolName = "api_error",
+                    argsJson = JSONObject().put("model", modelId).toString(),
+                    latencyMs = 0L,
+                    success = false,
+                    detail = msg.take(160)
+                )
                 val is429 = msg.contains("429") || msg.contains("RESOURCE_EXHAUSTED", true) || msg.contains("quota", true)
                 if (is429) {
                     // Cool down Gemini for 45s so requests jump straight to next free pool without spamming dead retries!
@@ -706,16 +732,17 @@ Rules:
         }
 
         val isDeepSeekReasoner = provider == AiProvider.DEEPSEEK && model.contains("reasoner", ignoreCase = true)
-        val wantsNoReasoning = provider == AiProvider.OPENROUTER &&
-            (model.contains("nemotron", true) || model.contains("glm", true))
+        // OpenRouter live metadata: only glm-5.3 and openrouter/free accept `reasoning_effort` (nemotron rejects it with 400!)
+        val supportsReasoningEffort = provider == AiProvider.OPENROUTER &&
+            (model.contains("glm", true) || model.equals("openrouter/free", true))
         val temp = preferences.aiCreativityPreset.temperature
-        val maxTokens = if (preferences.ecoPerformanceMode) 640 else 1024
+        val maxTokens = if (preferences.ecoPerformanceMode) 1024 else 1536
         repeat(preferences.maxToolSteps) {
             val bodyJson = JSONObject()
                 .put("model", model)
                 .put("messages", messages)
                 .put("max_tokens", maxTokens)
-            if (wantsNoReasoning) {
+            if (supportsReasoningEffort) {
                 bodyJson.put("reasoning_effort", "none")
             }
             if (!isDeepSeekReasoner) {
@@ -728,10 +755,21 @@ Rules:
             val responseJson = try {
                 postJson(endpoint, bodyJson, headers)
             } catch (e: IllegalStateException) {
-                if (wantsNoReasoning && e.message.orEmpty().contains("400")) {
+                val em = e.message.orEmpty()
+                if (supportsReasoningEffort && (em.contains("400") || em.contains("422"))) {
                     bodyJson.remove("reasoning_effort")
                     postJson(endpoint, bodyJson, headers)
-                } else throw e
+                } else {
+                    traceStore?.record(
+                        providerLabel = provider.displayName,
+                        toolName = "api_error",
+                        argsJson = JSONObject().put("model", model).toString(),
+                        latencyMs = 0L,
+                        success = false,
+                        detail = em.take(160)
+                    )
+                    throw e
+                }
             }
             val choices = responseJson.optJSONArray("choices")
                 ?: throw IllegalStateException(extractApiError(responseJson))
