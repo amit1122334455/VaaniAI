@@ -250,6 +250,18 @@ object OfflineCommandRouter {
             return OfflineMatch(res.message, listOf(res.toActionRecord()))
         }
 
+        // ─── YouTube Auto-Play Current Search Result ("isko/iski play karo") ─
+        val wantsPlayThis = low in setOf(
+            "isko play karo", "isko play", "iski play", "iski play karo", "ise play karo", "ise play",
+            "play this", "play it", "play first", "first video", "pahla video", "pehla video",
+            "इसकी प्ले करो", "इसे प्ले करो", "इसको प्ले करो", "इसे चलाओ", "इसको चलाओ",
+            "पहला वीडियो", "पहला वाला चलाओ", "प्ले करो"
+        )
+        if (wantsPlayThis && a11y != null && a11y.isYouTubeForeground()) {
+            val j = a11y.tapFirstYouTubeVideo()
+            return OfflineMatch("Playing.", listOf(ToolActionRecord("tap_element", "Play Video", j.optBoolean("ok"), j.optString("message"))))
+        }
+
         // ─── Media controls ─────────────────────────────────────────────
         when {
             low.containsAny("pause", "stop music", "music band", "gaana band", "gana band", "gaana roko", "gana roko", "video band", "video roko", "song stop", "song pause", "रोको", "गाना बंद", "म्यूजिक बंद", "पॉज़") -> {
@@ -347,14 +359,21 @@ object OfflineCommandRouter {
             return OfflineMatch(res.message, listOf(res.toActionRecord()))
         }
 
-        // ─── YouTube Search / Play (English + Hinglish + Devanagari!) ──
+        // ─── YouTube Search + REAL AUTO-PLAY (English + Hinglish + Devanagari!) ──
         val ytMatch = Regex("^(?:youtube|यूट्यूब|यू ट्यूब)(?:\\s+(?:search|pe|par|पर|पे))?\\s+(.+?)(?:\\s+(?:chalao|bajao|play|search|dikhao|lagao|चलाओ|बजाओ|दिखाओ|सर्च|खोजो))?$", RegexOption.IGNORE_CASE).find(low)
-            ?: Regex("^play\\s+(.+?)\\s+on\\s+youtube$", RegexOption.IGNORE_CASE).find(low)
+            ?: Regex("^(?:play|chalao|bajao|चलाओ|बजाओ)\\s+(.+?)\\s+(?:on youtube|youtube pe|youtube par|यूट्यूब पर|यूट्यूब पे)$", RegexOption.IGNORE_CASE).find(low)
+            ?: Regex("^(.+?)\\s+(?:song|gaana|gana|music|गाना|सॉन्ग|म्यूजिक)\\s+(?:play|chalao|bajao|लगाओ|चलाओ|बजाओ)$", RegexOption.IGNORE_CASE).find(low)
         if (ytMatch != null) {
             val q = ytMatch.groupValues[1].trim()
             if (q.isNotEmpty() && q !in setOf("kholo", "open", "chalu", "खोलो", "ओपन", "चालू")) {
                 val res = executor.execute("web_search", JSONObject().put("query", q).put("target", "youtube"))
-                return OfflineMatch("YouTube pe '$q'.", listOf(res.toActionRecord()))
+                // Wait for YouTube results to render, then auto-tap the first real video so it actually PLAYS!
+                val shouldAutoPlay = low.containsAny("play", "chalao", "bajao", "lagao", "song", "gaana", "gana", "music", "चलाओ", "बजाओ", "लगाओ", "गाना", "म्यूजिक", "सॉन्ग")
+                if (res.ok && shouldAutoPlay && a11y != null) {
+                    kotlinx.coroutines.delay(1650L)
+                    a11y.tapFirstYouTubeVideo()
+                }
+                return OfflineMatch("Playing '$q'.", listOf(res.toActionRecord()))
             }
         }
 

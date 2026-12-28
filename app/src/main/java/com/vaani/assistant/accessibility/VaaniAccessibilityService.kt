@@ -407,7 +407,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
     }
 
-    // ─── Smooth Scroll / Swipe Gesture (YouTube, WhatsApp, Reels, Home!) ─
+    // ─── Smooth Scroll / Swipe Gesture (Reels, YouTube, WhatsApp, Home!) ─
 
     suspend fun scrollScreen(direction: String): JSONObject {
         val root = rootInActiveWindow
@@ -421,42 +421,44 @@ class VaaniAccessibilityService : AccessibilityService() {
         val w = m.widthPixels.toFloat()
         val h = m.heightPixels.toFloat()
 
-        // Visual swipe trail so the user always sees live action feedback!
+        // Safe inner bounds (avoid top status bar, bottom nav bar & Nothing OS side edge-back gestures!)
         val (sx, sy, ex, ey) = when (dir) {
-            "up" -> listOf(w * 0.5f, h * 0.28f, w * 0.5f, h * 0.76f)
-            "left" -> listOf(w * 0.84f, h * 0.52f, w * 0.16f, h * 0.52f)
-            "right" -> listOf(w * 0.16f, h * 0.52f, w * 0.84f, h * 0.52f)
-            else -> listOf(w * 0.5f, h * 0.74f, w * 0.5f, h * 0.24f)
+            "up" -> listOf(w * 0.5f, h * 0.28f, w * 0.5f, h * 0.78f)
+            "left" -> listOf(w * 0.80f, h * 0.50f, w * 0.20f, h * 0.50f)
+            "right" -> listOf(w * 0.20f, h * 0.50f, w * 0.80f, h * 0.50f)
+            else -> listOf(w * 0.5f, h * 0.76f, w * 0.5f, h * 0.24f)
         }
         LiveAgentOverlayController.showSwipeTrail(this, sx, sy, ex, ey, "Scroll $dir")
         LiveAgentOverlayController.updateStep(this, "Scrolling $dir…")
 
-        // Strategy 1 (for up/down): native ACTION_SCROLL on the largest visible scrollable container!
-        // Works rock-solid inside YouTube, WhatsApp, Instagram, Chrome & Settings even with overlays!
-        if ((dir == "down" || dir == "up") && root != null) {
-            val scrollable = findLargestScrollable(root)
-            if (scrollable != null) {
-                val action = if (dir == "down") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-                val scrolled = runCatching { scrollable.performAction(action) }.getOrDefault(false)
-                if (scrolled) {
-                    return okJson("Scrolled $dir.")
-                }
-            }
-        }
-
-        // Strategy 2: crisp 240ms full-travel fling gesture (works for Reels, Home screen, horizontal swipe & WebViews!)
+        // Strategy 1: Crisp 210ms fling touch gesture FIRST!
+        // Fixes the infamous Instagram Reels / ViewPager bug where ACTION_SCROLL_FORWARD slid sideways into DMs!
         val path = Path().apply {
             moveTo(sx, sy)
             lineTo(ex, ey)
         }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0L, 240L))
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 210L))
             .build()
-        val done = dispatchGestureAwait(gesture)
-        return if (done) okJson("Scrolled $dir.") else failJson("Scroll gesture failed.")
+        val gestured = dispatchGestureAwait(gesture)
+        if (gestured) {
+            return okJson("Scrolled $dir.")
+        }
+
+        // Strategy 2 (fallback only if gesture cancelled): ACTION_SCROLL on non-Instagram vertical scrollable
+        if ((dir == "down" || dir == "up") && root != null && !pkg.contains("instagram", true)) {
+            val scrollable = findLargestScrollable(root)
+            if (scrollable != null) {
+                val action = if (dir == "down") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                if (runCatching { scrollable.performAction(action) }.getOrDefault(false)) {
+                    return okJson("Scrolled $dir.")
+                }
+            }
+        }
+        return failJson("Scroll gesture failed.")
     }
 
-    /** Direct raw swipe gesture (ignores scrollable nodes — ideal for swipe left/right/up/down on Home/Reels!). */
+    /** Direct raw swipe gesture (exact fling for swipe up/down/left/right on Home/Reels/apps!). */
     suspend fun swipeGesture(direction: String): JSONObject {
         val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
         if (isBlockedPackage(pkg)) return failJson("Blocked on banking/UPI/wallet app for your safety.")
@@ -466,8 +468,8 @@ class VaaniAccessibilityService : AccessibilityService() {
         val (sx, sy, ex, ey) = when (direction.lowercase()) {
             "up" -> listOf(w * 0.5f, h * 0.78f, w * 0.5f, h * 0.22f)
             "down" -> listOf(w * 0.5f, h * 0.24f, w * 0.5f, h * 0.78f)
-            "left" -> listOf(w * 0.85f, h * 0.50f, w * 0.15f, h * 0.50f)
-            "right" -> listOf(w * 0.15f, h * 0.50f, w * 0.85f, h * 0.50f)
+            "left" -> listOf(w * 0.80f, h * 0.50f, w * 0.20f, h * 0.50f)
+            "right" -> listOf(w * 0.20f, h * 0.50f, w * 0.80f, h * 0.50f)
             else -> listOf(w * 0.5f, h * 0.76f, w * 0.5f, h * 0.24f)
         }
         LiveAgentOverlayController.showSwipeTrail(this, sx, sy, ex, ey, "Swipe $direction")
@@ -476,10 +478,95 @@ class VaaniAccessibilityService : AccessibilityService() {
             lineTo(ex, ey)
         }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0L, 230L))
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 200L))
             .build()
         return if (dispatchGestureAwait(gesture)) okJson("Swiped $direction.") else failJson("Swipe failed.")
     }
+
+    /**
+     * Finds and taps the first real (non-Sponsored / non-Ad) video result currently visible on YouTube!
+     * Lets "YouTube pe Teri Aadat chalao" & "isko play karo" actually PLAY the video automatically!
+     */
+    suspend fun tapFirstYouTubeVideo(): JSONObject {
+        val root = rootInActiveWindow ?: return failJson("No active YouTube screen.")
+        val pkg = root.packageName?.toString().orEmpty()
+        if (!pkg.contains("youtube", true)) {
+            return failJson("YouTube is not on screen.")
+        }
+        val m = resources.displayMetrics
+        val sh = m.heightPixels
+        val sw = m.widthPixels
+        val r = Rect()
+
+        // Find top-most real video card between 16% and 78% screen height (skips search bar, Sponsored ads & bottom nav!)
+        var bestNode: AccessibilityNodeInfo? = null
+        var bestTop = Int.MAX_VALUE
+        var bestRect = Rect()
+
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 18 || !node.isVisibleToUser) return
+            val label = buildString {
+                node.text?.let { append(it).append(' ') }
+                node.contentDescription?.let { append(it) }
+            }.lowercase()
+
+            if (node.isClickable && label.length >= 12) {
+                val isAdOrChrome = label.contains("sponsored") ||
+                    label.contains("ad ") ||
+                    label.contains("install") ||
+                    label.contains("shop now") ||
+                    label.contains("search youtube") ||
+                    label.contains("navigate up") ||
+                    label.contains("more options") ||
+                    label.contains("subscribe") ||
+                    label.contains("play video") || // skip tiny mini-player controls
+                    label.contains("pause video") ||
+                    label.contains("close mini") ||
+                    label.contains("dismiss")
+                if (!isAdOrChrome) {
+                    node.getBoundsInScreen(r)
+                    val wideEnough = r.width() >= (sw * 0.65f)
+                    val tallEnough = r.height() >= (sh * 0.14f)
+                    val inFeedBand = r.top >= (sh * 0.11f) && r.centerY() <= (sh * 0.78f)
+                    if (wideEnough && tallEnough && inFeedBand && r.top < bestTop) {
+                        bestTop = r.top
+                        bestNode = node
+                        bestRect = Rect(r)
+                    }
+                }
+            }
+            for (i in 0 until node.childCount) {
+                walk(node.getChild(i), depth + 1)
+            }
+        }
+        walk(root, 0)
+
+        val target = bestNode
+        if (target != null) {
+            val cx = bestRect.centerX().toFloat()
+            val cy = (bestRect.top + bestRect.height() * 0.40f)
+            LiveAgentOverlayController.showTapRipple(this, cx, cy, "Playing video…")
+            if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                return okJson("Playing YouTube video.")
+            }
+            if (performTapGesture(cx, cy)) {
+                return okJson("Playing YouTube video.")
+            }
+        }
+
+        // Smart visual fallback: tap the upper-middle first result thumbnail directly (50%, 30%)!
+        val fx = sw * 0.50f
+        val fy = sh * 0.30f
+        LiveAgentOverlayController.showTapRipple(this, fx, fy, "Playing first result…")
+        return if (performTapGesture(fx, fy)) {
+            okJson("Tapped first YouTube result.")
+        } else {
+            failJson("Could not tap YouTube video.")
+        }
+    }
+
+    fun isYouTubeForeground(): Boolean =
+        rootInActiveWindow?.packageName?.toString()?.contains("youtube", true) == true
 
     private fun findLargestScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         var best: AccessibilityNodeInfo? = null
