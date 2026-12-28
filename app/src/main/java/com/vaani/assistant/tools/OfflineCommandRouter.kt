@@ -38,6 +38,7 @@ sealed class ParsedIntent {
     data class Website(val url: String) : ParsedIntent()
     data class YouTubeSearch(val query: String, val autoPlay: Boolean) : ParsedIntent()
     data class GoogleSearch(val query: String) : ParsedIntent()
+    data class InAppSearch(val query: String) : ParsedIntent()
     data class OpenApp(val appName: String) : ParsedIntent()
     data class SaveNote(val text: String) : ParsedIntent()
     data class Calculate(val expression: String) : ParsedIntent()
@@ -336,28 +337,54 @@ object OfflineCommandRouter {
             return ParsedIntent.Website(urlMatch.groupValues[1])
         }
 
-        // ─── 20. YouTube Search + Auto-Play ─────────────────────────────
-        val ytMatch = Regex("^(?:youtube|यूट्यूब|यू ट्यूब)(?:\\s+(?:search|pe|par|पर|पे))?\\s+(.+?)(?:\\s+(?:chalao|bajao|play|search|dikhao|lagao|चलाओ|बजाओ|दिखाओ|सर्च|खोजो))?$", RegexOption.IGNORE_CASE).find(low)
-            ?: Regex("^(?:play|chalao|bajao|चलाओ|बजाओ)\\s+(.+?)\\s+(?:on youtube|youtube pe|youtube par|यूट्यूब पर|यूट्यूब पे)$", RegexOption.IGNORE_CASE).find(low)
-            ?: Regex("^(.+?)\\s+(?:song|gaana|gana|music|गाना|सॉन्ग|म्यूजिक)\\s+(?:play|chalao|bajao|लगाओ|चलाओ|बजाओ)$", RegexOption.IGNORE_CASE).find(low)
-        if (ytMatch != null) {
-            val q = ytMatch.groupValues[1].trim()
-            if (q.isNotEmpty() && q !in setOf("kholo", "open", "chalu", "खोलो", "ओपन", "चालू")) {
-                val shouldAutoPlay = low.containsAny("play", "chalao", "bajao", "lagao", "song", "gaana", "gana", "music", "चलाओ", "बजाओ", "लगाओ", "गाना", "म्यूजिक", "सॉन्ग")
-                return ParsedIntent.YouTubeSearch(q, shouldAutoPlay)
-            }
-        }
+        // Guard: multi-step natural sentences (e.g. "YouTube kholo aur search bar mein jao aur wahan likho...")
+        // must NOT be mangled into a literal YouTube/Google query — send them to the full AI Agent!
+        val isMultiStep = low.containsAny(
+            " aur ", " और ", " and ", " then ", " uske baad ", " उसके बाद ",
+            " phir ", " फिर ", " fir ", " wahan ", " वहां ", " वहाँ ",
+            " search bar ", " सर्च बार ", " likho ", " लिखो ", " type karo ", " टाइप करो "
+        )
 
-        // ─── 21. Google Search ──────────────────────────────────────────
-        val googleMatch = Regex("^(?:google|search|गूगल|सर्च)(?:\\s+(?:pe|par|पर|पे))?\\s+(.+?)(?:\\s+(?:search|dikhao|khojo|सर्च|खोजो|दिखाओ))?$", RegexOption.IGNORE_CASE).find(low)
-        if (googleMatch != null) {
-            val q = googleMatch.groupValues[1].trim()
-            if (q.isNotEmpty() && q !in setOf("kholo", "open", "chalu", "खोलो", "ओपन", "चालू")) {
-                return ParsedIntent.GoogleSearch(q)
+        if (!isMultiStep) {
+            // ─── 20. YouTube Search + Auto-Play ─────────────────────────
+            val ytMatch = Regex("^(?:youtube|यूट्यूब|यू ट्यूब)(?:\\s+(?:search|pe|par|पर|पे))?\\s+(.+?)(?:\\s+(?:chalao|bajao|play|search|dikhao|lagao|चलाओ|बजाओ|दिखाओ|सर्च|खोजो))?$", RegexOption.IGNORE_CASE).find(low)
+                ?: Regex("^(?:play|chalao|bajao|चलाओ|बजाओ)\\s+(.+?)\\s+(?:on youtube|youtube pe|youtube par|यूट्यूब पर|यूट्यूब पे)$", RegexOption.IGNORE_CASE).find(low)
+                ?: Regex("^(.+?)\\s+(?:song|gaana|gana|music|गाना|सॉन्ग|म्यूजिक)\\s+(?:play|chalao|bajao|लगाओ|चलाओ|बजाओ)$", RegexOption.IGNORE_CASE).find(low)
+            if (ytMatch != null) {
+                val q = ytMatch.groupValues[1].trim()
+                val looksBad = q.startsWith("खोलो") || q.startsWith("kholo") || q.startsWith("open") ||
+                    q.startsWith("जाओ") || q.startsWith("jao") || q.startsWith("के सर्च") ||
+                    q in setOf("kholo", "open", "chalu", "खोलो", "ओपन", "चालू")
+                if (q.isNotEmpty() && !looksBad) {
+                    val shouldAutoPlay = low.containsAny("play", "chalao", "bajao", "lagao", "song", "gaana", "gana", "music", "चलाओ", "बजाओ", "लगाओ", "गाना", "म्यूजिक", "सॉन्ग")
+                    return ParsedIntent.YouTubeSearch(q, shouldAutoPlay)
+                }
+            }
+
+            // ─── 21. Google Search ──────────────────────────────────────
+            val googleMatch = Regex("^(?:google|गूगल)(?:\\s+(?:search|pe|par|पर|पे))?\\s+(.+?)(?:\\s+(?:search|dikhao|khojo|सर्च|खोजो|दिखाओ))?$", RegexOption.IGNORE_CASE).find(low)
+            if (googleMatch != null) {
+                val q = googleMatch.groupValues[1].trim()
+                val looksBad = q.startsWith("खोलो") || q.startsWith("kholo") || q.startsWith("open") ||
+                    q in setOf("kholo", "open", "chalu", "खोलो", "ओपन", "चालू")
+                if (q.isNotEmpty() && !looksBad) {
+                    return ParsedIntent.GoogleSearch(q)
+                }
+            }
+
+            // ─── 21b. Fast Zero-API In-App Search ("shoes search karo", "search earbuds", "जूते खोजो") ──
+            val inAppPrefix = Regex("^(?:search|find|खोजो|ढूंढो|सर्च)(?:\\s+(?:for|karo|करो))?\\s+(.+)$", RegexOption.IGNORE_CASE).find(low)
+            val inAppSuffix = Regex("^(?:isme|ismein|yahan|इसमें|यहाँ|यहां)?\\s*(.+?)\\s+(?:search karo|search|khojo|dhundho|dhundo|सर्च करो|सर्च|खोजो|ढूंढो)$", RegexOption.IGNORE_CASE).find(low)
+            val inAppQ = inAppPrefix?.groupValues?.get(1)?.trim() ?: inAppSuffix?.groupValues?.get(1)?.trim()
+            if (!inAppQ.isNullOrEmpty() && inAppQ.split(" ").size <= 5 &&
+                !inAppQ.containsAny("youtube", "google", "यूट्यूब", "गूगल", "bar", "बार")
+            ) {
+                return ParsedIntent.InAppSearch(inAppQ)
             }
         }
 
         // ─── 22. Open App ───────────────────────────────────────────────
+        if (isMultiStep) return null
         val openPrefix = Regex("^(?:open|launch|start|kholo|chalu|खोलो|ओपन)\\s+([a-z0-9\\u0900-\\u097F .'_-]+)$").find(low)
         val openSuffix = Regex("^([a-z0-9\\u0900-\\u097F .'_-]+?)\\s+(?:kholo|khol|khol do|open karo|open|chalu karo|chalu|lagao|खोलो|खोल दो|खोल|ओपन करो|चालू करो|लगाओ)$").find(low)
         val rawApp = openPrefix?.groupValues?.get(1)?.trim() ?: openSuffix?.groupValues?.get(1)?.trim()
@@ -582,6 +609,15 @@ object OfflineCommandRouter {
             is ParsedIntent.GoogleSearch -> {
                 val res = executor.execute("web_search", JSONObject().put("query", intent.query).put("target", "google"))
                 OfflineMatch("Google pe '${intent.query}'.", listOf(res.toActionRecord()))
+            }
+            is ParsedIntent.InAppSearch -> {
+                if (a11y == null) return a11yOffResult("Search ${intent.query}")
+                val j = a11y.inAppSearch(intent.query)
+                val ok = j.optBoolean("ok")
+                OfflineMatch(
+                    if (ok) "Searching '${intent.query}'." else j.optString("message"),
+                    listOf(ToolActionRecord("in_app_search", "Search: ${intent.query}", ok, j.optString("message")))
+                )
             }
             is ParsedIntent.OpenApp -> {
                 val res = executor.execute("open_app", JSONObject().put("app_name", intent.appName))

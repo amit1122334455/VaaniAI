@@ -310,7 +310,8 @@ class FloatingBubbleService : Service() {
         LiveAgentOverlayController.showHud(
             context = this,
             mode = HudMode.LISTENING,
-            title = "Listening…",
+            title = "Sun rahi hoon… boliye",
+            heard = "",
             onStop = { stopLiveSession(silent = true) }
         )
         voiceManager?.startListening(app.preferences.voiceLanguage.code)
@@ -360,19 +361,20 @@ class FloatingBubbleService : Service() {
             return
         }
 
-        val history = app.chatStore.loadMessages()
-        val userMsg = ChatMessage(role = MessageRole.USER, text = clean)
-        val updatedHistory = history + userMsg
-        scope.launch(Dispatchers.IO) { app.chatStore.saveMessages(updatedHistory) }
-
         activeTaskJob?.cancel()
         activeTaskJob = scope.launch {
+            val history = kotlinx.coroutines.withContext(Dispatchers.IO) { app.chatStore.loadMessages() }
+            val userMsg = ChatMessage(role = MessageRole.USER, text = clean)
+            val updatedHistory = history + userMsg
+            launch(Dispatchers.IO) { app.chatStore.saveMessages(updatedHistory) }
+
             setOrbState(OrbState.THINKING)
             LiveAgentOverlayController.setGlowActive(this@FloatingBubbleService, true)
             LiveAgentOverlayController.showHud(
                 context = this@FloatingBubbleService,
                 mode = HudMode.THINKING,
                 title = "Thinking…",
+                heard = clean,
                 onStop = { stopLiveSession(silent = true) }
             )
 
@@ -387,6 +389,7 @@ class FloatingBubbleService : Service() {
                         mode = HudMode.ACTING,
                         title = step,
                         subtitle = step,
+                        heard = clean,
                         onStop = { stopLiveSession(silent = true) }
                     )
                 }
@@ -466,11 +469,14 @@ class FloatingBubbleService : Service() {
             if (response.actions.isNotEmpty() && !isInfoAction) {
                 quietTaskCounter++
                 val whisperNow = (quietTaskCounter % 5 == 0) && app.preferences.autoSpeak
+                val doneSummary = response.actions.lastOrNull()?.label ?: "Done"
                 LiveAgentOverlayController.showHud(
                     context = this@FloatingBubbleService,
                     mode = HudMode.DONE,
                     title = "Done ✓",
-                    autoHideMs = if (liveLoopActive) 650L else 1000L
+                    subtitle = doneSummary,
+                    heard = clean,
+                    autoHideMs = if (liveLoopActive) 1100L else 1800L
                 )
                 val openedApp = response.actions.any { it.toolName == "open_app" || it.toolName == "open_website" }
                 if (whisperNow) {
@@ -479,8 +485,8 @@ class FloatingBubbleService : Service() {
                     val shortWord = listOf("Ho gaya.", "Done.", "Kar diya.").random()
                     voiceManager?.speak(shortWord, app.preferences.voiceLanguage.code, response.emotion)
                 } else if (liveLoopActive && pendingConfirm == null) {
-                    // Give launched apps (YouTube, WhatsApp, Instagram) time to settle so Android doesn't kill mic mid-transition!
-                    delay(if (openedApp) 920L else 420L)
+                    // Faster settle after app launches & actions (was 920ms / 420ms!)
+                    delay(if (openedApp) 480L else 280L)
                     if (liveLoopActive && activeTaskJob?.isActive != true) {
                         startLiveListening()
                     }
@@ -494,8 +500,10 @@ class FloatingBubbleService : Service() {
             LiveAgentOverlayController.showHud(
                 context = this@FloatingBubbleService,
                 mode = HudMode.SPEAKING,
-                title = response.reply.take(30),
-                autoHideMs = if (!app.preferences.autoSpeak) 2200L else 0L,
+                title = response.reply,
+                subtitle = response.reply,
+                heard = clean,
+                autoHideMs = if (!app.preferences.autoSpeak) 3200L else 0L,
                 onStop = { stopLiveSession(silent = true) }
             )
 

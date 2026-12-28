@@ -64,4 +64,19 @@ class OfflineCommandRouterTest {
         assertEquals(ParsedIntent.Calculate("12*5"), OfflineCommandRouter.parseIntent("calculate 12*5"))
         assertEquals(ParsedIntent.PlayCurrentYouTube, OfflineCommandRouter.parseIntent("isko play karo"))
     }
+
+    @Test
+    fun multiStepHindiSentencesDoNotGetMangledIntoSearchQueries() {
+        // Exact bug caught in 6m36s screen recording at 05:12 & 05:32!
+        assertEquals(null, OfflineCommandRouter.parseIntent("यूट्यूब खोलो और यूट्यूब के सर्च बार में जाओ और वहां लिखो kesariya"))
+        assertEquals(null, OfflineCommandRouter.parseIntent("youtube kholo aur search bar mein jao"))
+        assertEquals(null, OfflineCommandRouter.parseIntent("google kholo aur weather search karo"))
+    }
+
+    @Test
+    fun inAppSearchParsesDirectlyWithoutLlm() {
+        assertEquals(ParsedIntent.InAppSearch("wireless earbuds"), OfflineCommandRouter.parseIntent("search wireless earbuds"))
+        assertEquals(ParsedIntent.InAppSearch("running shoes"), OfflineCommandRouter.parseIntent("running shoes search karo"))
+        assertEquals(ParsedIntent.InAppSearch("जूते"), OfflineCommandRouter.parseIntent("जूते खोजो"))
+    }
 }

@@ -277,6 +277,86 @@ class VaaniAccessibilityService : AccessibilityService() {
         return okJson("Typed \"${text.take(60)}\"$sendNote.")
     }
 
+    /**
+     * Fast zero-API in-app Search: types query into the currently visible search bar,
+     * OR taps the Search icon first, waits briefly, types query, and submits Enter!
+     * Works across YouTube, Flipkart, Instagram, Amazon, Chrome, WhatsApp & Settings.
+     */
+    suspend fun inAppSearch(query: String): JSONObject {
+        val clean = query.trim()
+        if (clean.isEmpty()) return failJson("Search query is empty.")
+        val root = rootInActiveWindow ?: return failJson("No active screen found.")
+        val pkg = root.packageName?.toString().orEmpty()
+        if (isBlockedPackage(pkg)) return failJson("Blocked on banking/UPI/wallet app for your safety.")
+
+        LiveAgentOverlayController.updateStep(this, "Searching \"$clean\"…")
+
+        // Step 1: Try already-visible editable field first
+        var editNode = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+            ?: findEditableByHint(root, "search")
+            ?: findFirstEditable(root)
+
+        // Step 2: If no search input is open yet, tap the Search icon/bar
+        if (editNode == null) {
+            val searchTriggers = listOf(
+                "Search YouTube", "Search for products", "Search Flipkart", "Search Amazon",
+                "Search or type", "Search", "Ask Meta AI or Search", "खोजें"
+            )
+            val trigger = searchTriggers.firstNotNullOfOrNull { findNodeByText(root, it) }
+            if (trigger != null) {
+                val r = Rect()
+                trigger.getBoundsInScreen(r)
+                var clicked = false
+                var cur: AccessibilityNodeInfo? = trigger
+                var hops = 0
+                while (cur != null && hops < 5) {
+                    if (cur.isClickable && cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        clicked = true
+                        break
+                    }
+                    cur = cur.parent
+                    hops++
+                }
+                if (!clicked && r.width() > 0 && r.height() > 0) {
+                    clicked = performTapGesture(r.centerX().toFloat(), r.centerY().toFloat())
+                }
+                if (clicked) {
+                    delay(420L)
+                    val fresh = rootInActiveWindow
+                    editNode = fresh?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+                        ?: fresh?.let { findEditableByHint(it, "search") ?: findFirstEditable(it) }
+                }
+            }
+        }
+
+        val target = editNode ?: return failJson("No search bar found on this screen.")
+        if (target.isPassword) return failJson("Cannot type into password fields.")
+
+        target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, clean)
+        }
+        val typed = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (!typed) return failJson("Could not type search query.")
+
+        delay(180L)
+        var submitted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        } else false
+
+        if (!submitted && VaaniShizukuBridge.isReady()) {
+            submitted = VaaniShizukuBridge.pressEnter()
+        }
+        if (!submitted) {
+            val freshRoot = rootInActiveWindow
+            val submitBtn = freshRoot?.let {
+                listOf("Search", "Go", "Submit", "खोजें").firstNotNullOfOrNull { lbl -> findNodeByText(it, lbl) }
+            }
+            submitBtn?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        }
+        return okJson("Searched '$clean'.")
+    }
+
     // ─── Vision Screenshot Capture (Android 11+ Real Eyes!) ──────────────
 
     suspend fun captureScreenBase64(): Triple<Boolean, String?, String> {

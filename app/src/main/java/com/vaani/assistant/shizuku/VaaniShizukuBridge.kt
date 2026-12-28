@@ -138,4 +138,7 @@ object VaaniShizukuBridge {
 
     suspend fun endCall(): Boolean =
         runShell("input keyevent KEYCODE_ENDCALL")
+
+    suspend fun pressEnter(): Boolean =
+        runShell("input keyevent 66")
 }
