@@ -407,7 +407,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
     }
 
-    // ─── Smooth Scroll / Swipe Gesture ──────────────────────────────────
+    // ─── Smooth Scroll / Swipe Gesture (YouTube, WhatsApp, Reels, Home!) ─
 
     suspend fun scrollScreen(direction: String): JSONObject {
         val root = rootInActiveWindow
@@ -416,28 +416,109 @@ class VaaniAccessibilityService : AccessibilityService() {
             return failJson("Blocked on banking/UPI/wallet app for your safety.")
         }
 
+        val dir = direction.lowercase()
         val m = resources.displayMetrics
         val w = m.widthPixels.toFloat()
         val h = m.heightPixels.toFloat()
 
-        // Note: "down" means scroll content down (finger swipes UP)
-        val (sx, sy, ex, ey) = when (direction.lowercase()) {
-            "up" -> listOf(w * 0.5f, h * 0.28f, w * 0.5f, h * 0.78f)
-            "left" -> listOf(w * 0.82f, h * 0.5f, w * 0.18f, h * 0.5f)
-            "right" -> listOf(w * 0.18f, h * 0.5f, w * 0.82f, h * 0.5f)
-            else -> listOf(w * 0.5f, h * 0.78f, w * 0.5f, h * 0.26f)
+        // Visual swipe trail so the user always sees live action feedback!
+        val (sx, sy, ex, ey) = when (dir) {
+            "up" -> listOf(w * 0.5f, h * 0.28f, w * 0.5f, h * 0.76f)
+            "left" -> listOf(w * 0.84f, h * 0.52f, w * 0.16f, h * 0.52f)
+            "right" -> listOf(w * 0.16f, h * 0.52f, w * 0.84f, h * 0.52f)
+            else -> listOf(w * 0.5f, h * 0.74f, w * 0.5f, h * 0.24f)
         }
-        LiveAgentOverlayController.showSwipeTrail(this, sx, sy, ex, ey, "Scroll $direction")
-        LiveAgentOverlayController.updateStep(this, "Scrolling $direction…")
+        LiveAgentOverlayController.showSwipeTrail(this, sx, sy, ex, ey, "Scroll $dir")
+        LiveAgentOverlayController.updateStep(this, "Scrolling $dir…")
+
+        // Strategy 1 (for up/down): native ACTION_SCROLL on the largest visible scrollable container!
+        // Works rock-solid inside YouTube, WhatsApp, Instagram, Chrome & Settings even with overlays!
+        if ((dir == "down" || dir == "up") && root != null) {
+            val scrollable = findLargestScrollable(root)
+            if (scrollable != null) {
+                val action = if (dir == "down") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                val scrolled = runCatching { scrollable.performAction(action) }.getOrDefault(false)
+                if (scrolled) {
+                    return okJson("Scrolled $dir.")
+                }
+            }
+        }
+
+        // Strategy 2: crisp 240ms full-travel fling gesture (works for Reels, Home screen, horizontal swipe & WebViews!)
         val path = Path().apply {
             moveTo(sx, sy)
             lineTo(ex, ey)
         }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0L, 320L))
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 240L))
             .build()
         val done = dispatchGestureAwait(gesture)
-        return if (done) okJson("Scrolled $direction.") else failJson("Scroll gesture failed.")
+        return if (done) okJson("Scrolled $dir.") else failJson("Scroll gesture failed.")
+    }
+
+    /** Direct raw swipe gesture (ignores scrollable nodes — ideal for swipe left/right/up/down on Home/Reels!). */
+    suspend fun swipeGesture(direction: String): JSONObject {
+        val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (isBlockedPackage(pkg)) return failJson("Blocked on banking/UPI/wallet app for your safety.")
+        val m = resources.displayMetrics
+        val w = m.widthPixels.toFloat()
+        val h = m.heightPixels.toFloat()
+        val (sx, sy, ex, ey) = when (direction.lowercase()) {
+            "up" -> listOf(w * 0.5f, h * 0.78f, w * 0.5f, h * 0.22f)
+            "down" -> listOf(w * 0.5f, h * 0.24f, w * 0.5f, h * 0.78f)
+            "left" -> listOf(w * 0.85f, h * 0.50f, w * 0.15f, h * 0.50f)
+            "right" -> listOf(w * 0.15f, h * 0.50f, w * 0.85f, h * 0.50f)
+            else -> listOf(w * 0.5f, h * 0.76f, w * 0.5f, h * 0.24f)
+        }
+        LiveAgentOverlayController.showSwipeTrail(this, sx, sy, ex, ey, "Swipe $direction")
+        val path = Path().apply {
+            moveTo(sx, sy)
+            lineTo(ex, ey)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 230L))
+            .build()
+        return if (dispatchGestureAwait(gesture)) okJson("Swiped $direction.") else failJson("Swipe failed.")
+    }
+
+    private fun findLargestScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var best: AccessibilityNodeInfo? = null
+        var bestArea = 0L
+        val r = Rect()
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 18 || !node.isVisibleToUser) return
+            if (node.isScrollable) {
+                node.getBoundsInScreen(r)
+                val area = r.width().toLong() * r.height().toLong()
+                if (area > bestArea && r.height() > 160) {
+                    best = node
+                    bestArea = area
+                }
+            }
+            for (i in 0 until node.childCount) {
+                walk(node.getChild(i), depth + 1)
+            }
+        }
+        walk(root, 0)
+        return best
+    }
+
+    /** Fast synchronous click helper for incoming call Answer/Decline or panel toggles. */
+    fun tapFirstMatchingSync(keywords: List<String>): Boolean {
+        val root = rootInActiveWindow ?: return false
+        for (kw in keywords) {
+            val node = findNodeByText(root, kw) ?: continue
+            var cur: AccessibilityNodeInfo? = node
+            var hops = 0
+            while (cur != null && hops < 5) {
+                if (cur.isClickable && cur.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    return true
+                }
+                cur = cur.parent
+                hops++
+            }
+        }
+        return false
     }
 
     // ─── Global Android Navigation Actions ──────────────────────────────

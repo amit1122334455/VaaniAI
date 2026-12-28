@@ -150,6 +150,8 @@ class PhoneToolExecutor(
                 )
                 "media_control" -> mediaControl(args.optString("action", "play_pause"))
                 "open_settings_panel" -> openSettingsPanel(args.optString("panel", "settings"))
+                "answer_call" -> handleCallAction(answer = true)
+                "end_call" -> handleCallAction(answer = false)
                 "web_search" -> webSearch(
                     query = args.optString("query"),
                     target = args.optString("target", "google")
@@ -522,8 +524,8 @@ class PhoneToolExecutor(
 
     private fun openSettingsPanel(panel: String): ToolExecutionResult {
         val action = when (panel.lowercase()) {
-            "wifi" -> Settings.ACTION_WIFI_SETTINGS
-            "internet" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_WIFI_SETTINGS
+            "wifi" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS
+            "internet", "data", "mobile_data", "net" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_WIFI_SETTINGS
             "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS
             "display" -> Settings.ACTION_DISPLAY_SETTINGS
             "sound" -> Settings.ACTION_SOUND_SETTINGS
@@ -535,7 +537,42 @@ class PhoneToolExecutor(
         val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(intent)
         val label = panel.replaceFirstChar { it.uppercase() }
-        return ok("open_settings_panel", "Opened $label settings", "Opened $label settings.")
+        return ok("open_settings_panel", "Opened $label panel", "Opened $label panel.")
+    }
+
+    @android.annotation.SuppressLint("MissingPermission", "NewApi")
+    private fun handleCallAction(answer: Boolean): ToolExecutionResult {
+        val tm = context.getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
+        val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED
+        if (tm != null && hasPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val acted = runCatching {
+                if (answer) {
+                    tm.acceptRingingCall()
+                    true
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    tm.endCall()
+                } else false
+            }.getOrDefault(false)
+            if (acted) {
+                val label = if (answer) "Answered call" else "Ended call"
+                return ok(if (answer) "answer_call" else "end_call", label, label)
+            }
+        }
+        // Fallback: click Answer / Decline / End button directly via AccessibilityService
+        val a11y = VaaniAccessibilityService.instance
+            ?: return fail(if (answer) "answer_call" else "end_call", "Call control", "Allow 'Answer phone calls' or enable Screen Control.")
+        val keywords = if (answer) {
+            listOf("Answer", "Accept", "Pick up", "उत्तर", "स्वीकार", "उठाएँ")
+        } else {
+            listOf("Decline", "Reject", "End call", "End", "Hang up", "अस्वीकार", "काटें", "बंद करें")
+        }
+        val tapped = a11y.tapFirstMatchingSync(keywords)
+        return if (tapped) {
+            val label = if (answer) "Answered call" else "Ended call"
+            ok(if (answer) "answer_call" else "end_call", label, label)
+        } else {
+            fail(if (answer) "answer_call" else "end_call", "No call button", "Could not find an active call button on screen.")
+        }
     }
 
     private fun webSearch(query: String, target: String): ToolExecutionResult {

@@ -44,7 +44,34 @@ object OfflineCommandRouter {
             speakReply = true
         )
 
+        // ─── Incoming Call Answer / Reject (ZERO API, Instant!) ─────────
+        val wantsAnswerCall = low in setOf(
+            "answer", "answer call", "pick up", "pickup", "receive call", "attend call",
+            "call uthao", "phone uthao", "call pick", "uthao",
+            "कॉल उठाओ", "फोन उठाओ", "फ़ोन उठाओ", "उठाओ", "कॉल रिसीव करो"
+        )
+        val wantsEndCall = low in setOf(
+            "reject", "reject call", "decline", "decline call", "end call", "hang up", "hangup",
+            "cut call", "call cut", "call kaato", "call kato", "phone kaato", "phone kato", "kaat do",
+            "कॉल काटो", "फोन काटो", "फ़ोन काटो", "काट दो", "कॉल बंद करो", "कॉल कट करो"
+        )
+        if (wantsAnswerCall) {
+            val res = executor.execute("answer_call", JSONObject())
+            return OfflineMatch(res.message, listOf(res.toActionRecord()))
+        }
+        if (wantsEndCall) {
+            val res = executor.execute("end_call", JSONObject())
+            return OfflineMatch(res.message, listOf(res.toActionRecord()))
+        }
+
         // ─── Live Screen Gestures (ZERO API! Always check even if a11y is off so we warn clearly!) ───
+        val wantsNotifPanel = low.containsAny(
+            "notification panel", "notification bar", "notifications kholo", "notification shade",
+            "status bar", "panel kholo", "नोटिफिकेशन पैनल", "नोटिफिकेशन बार", "पैनल खोलो"
+        )
+        val wantsQuickSettings = low.containsAny(
+            "quick settings", "control center", "quick panel", "क्विक सेटिंग", "कंट्रोल सेंटर"
+        )
         val wantsBack = low in setOf("go back", "back", "back jao", "back karo", "peeche jao", "piche jao", "peeche", "piche", "वापस", "वापस जाओ", "बैक", "पीछे", "पीछे जाओ")
         val wantsHome = low in setOf("go home", "home", "home jao", "home screen", "bahar niklo", "होम", "होम स्क्रीन")
         val wantsRecents = low.containsAny("recents", "recent apps", "recent kholo", "रीसेंट")
@@ -72,6 +99,37 @@ object OfflineCommandRouter {
         val wantsSwipeRight = low.containsAny("swipe right", "right swipe", "daaye", "दाएं", "दाएँ", "राइट स्वाइप", "स्वाइप राइट")
 
         // Note: check Scroll UP before Scroll DOWN because "स्क्रॉल अप" contains "स्क्रॉल"
+        if (wantsNotifPanel) {
+            if (a11y == null) return a11yOffResult("Notifications Panel")
+            val j = a11y.doGlobalAction("notifications")
+            return OfflineMatch("Done.", listOf(ToolActionRecord("global_action", "Notification Panel", j.optBoolean("ok"), j.optString("message"))))
+        }
+        if (wantsQuickSettings) {
+            if (a11y == null) return a11yOffResult("Quick Settings")
+            val j = a11y.doGlobalAction("quick_settings")
+            return OfflineMatch("Done.", listOf(ToolActionRecord("global_action", "Quick Settings", j.optBoolean("ok"), j.optString("message"))))
+        }
+        // Raw directional swipes ("swipe up", "swipe left", "swipe right", "swipe down")
+        if (low.containsAny("swipe left", "left swipe", "स्वाइप लेफ्ट", "लेफ्ट स्वाइप", "बाएं स्वाइप", "बाएँ स्वाइप")) {
+            if (a11y == null) return a11yOffResult("Swipe Left")
+            val j = a11y.swipeGesture("left")
+            return OfflineMatch("Done.", listOf(ToolActionRecord("scroll_screen", "Swipe Left", j.optBoolean("ok"), j.optString("message"))))
+        }
+        if (low.containsAny("swipe right", "right swipe", "स्वाइप राइट", "राइट स्वाइप", "दाएं स्वाइप", "दाएँ स्वाइप")) {
+            if (a11y == null) return a11yOffResult("Swipe Right")
+            val j = a11y.swipeGesture("right")
+            return OfflineMatch("Done.", listOf(ToolActionRecord("scroll_screen", "Swipe Right", j.optBoolean("ok"), j.optString("message"))))
+        }
+        if (low.containsAny("swipe up", "स्वाइप अप", "अप स्वाइप")) {
+            if (a11y == null) return a11yOffResult("Swipe Up")
+            val j = a11y.swipeGesture("up")
+            return OfflineMatch("Done.", listOf(ToolActionRecord("scroll_screen", "Swipe Up", j.optBoolean("ok"), j.optString("message"))))
+        }
+        if (low.containsAny("swipe down", "स्वाइप डाउन", "डाउन स्वाइप")) {
+            if (a11y == null) return a11yOffResult("Swipe Down")
+            val j = a11y.swipeGesture("down")
+            return OfflineMatch("Done.", listOf(ToolActionRecord("scroll_screen", "Swipe Down", j.optBoolean("ok"), j.optString("message"))))
+        }
         if (wantsBack) {
             if (a11y == null) return a11yOffResult("Back")
             val j = a11y.doGlobalAction("back")
@@ -212,18 +270,25 @@ object OfflineCommandRouter {
             }
         }
 
-        // ─── Settings Panels ────────────────────────────────────────────
-        if (low.split(" ").size <= 4) {
+        // ─── Settings Panels (Internet / Data / Wi-Fi / Bluetooth / Hotspot!) ─
+        if (low.split(" ").size <= 5) {
             val panel = when {
-                low.containsAny("wifi", "wi-fi", "वाईफाई") -> "wifi"
+                low.containsAny("internet", "mobile data", "net on", "net off", "data on", "data off", "data chalu", "data band", "net chalu", "net band", "इंटरनेट", "डेटा", "नेट चालू", "नेट बंद") -> "internet"
+                low.containsAny("wifi", "wi-fi", "वाईफाई", "वाई-फाई") -> "wifi"
                 low.containsAny("bluetooth", "ब्लूटूथ") -> "bluetooth"
                 low.containsAny("hotspot", "हॉटस्पॉट") -> "hotspot"
-                low.containsAny("mobile data", "internet settings") -> "data"
                 low in setOf("settings", "settings kholo", "open settings", "सेटिंग्स", "सेटिंग") -> "settings"
                 else -> null
             }
             if (panel != null) {
                 val res = executor.execute("open_settings_panel", JSONObject().put("panel", panel))
+                // If user asked to turn Internet / Wi-Fi ON and Screen Control is enabled, open panel & try clicking toggle!
+                if ((panel == "internet" || panel == "wifi") && a11y != null &&
+                    low.containsAny("on", "chalu", "start", "enable", "चालू", "ऑन")
+                ) {
+                    kotlinx.coroutines.delay(750L)
+                    a11y.tapFirstMatchingSync(listOf("Mobile data", "Wi-Fi", "Turn on", "Off"))
+                }
                 return OfflineMatch(res.message, listOf(res.toActionRecord()))
             }
         }
