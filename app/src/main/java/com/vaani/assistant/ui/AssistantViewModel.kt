@@ -28,6 +28,7 @@ import com.vaani.assistant.data.model.SarvamVoice
 import com.vaani.assistant.data.model.VoiceEngine
 import com.vaani.assistant.data.model.VoiceLanguage
 import com.vaani.assistant.data.model.VoicePhase
+import com.vaani.assistant.data.model.VoiceStylePreset
 import com.vaani.assistant.overlay.FloatingBubbleService
 import com.vaani.assistant.voice.VoiceManager
 import kotlinx.coroutines.Dispatchers
@@ -76,6 +77,10 @@ data class SettingsUiState(
     val continuousVoiceMode: Boolean = true,
     val dualBrainMode: Boolean = true,
     val whisperSttEnabled: Boolean = true,
+    val voiceStylePreset: VoiceStylePreset = VoiceStylePreset.MINI_CUTE,
+    val voiceSpeed: Float = 1.02f,
+    val voicePitch: Float = 1.08f,
+    val customTtsUrl: String = "",
     val onboardingDone: Boolean = false
 )
 
@@ -735,6 +740,28 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _settings.value = readSettings()
     }
 
+    fun selectVoiceStylePreset(style: VoiceStylePreset) {
+        prefs.voiceStylePreset = style
+        prefs.voiceSpeed = style.paceMult
+        prefs.voicePitch = style.pitchMult
+        _settings.value = readSettings()
+    }
+
+    fun setVoiceSpeed(speed: Float) {
+        prefs.voiceSpeed = speed
+        _settings.value = readSettings()
+    }
+
+    fun setVoicePitch(pitch: Float) {
+        prefs.voicePitch = pitch
+        _settings.value = readSettings()
+    }
+
+    fun setCustomTtsUrl(url: String) {
+        prefs.customTtsUrl = url
+        _settings.value = readSettings()
+    }
+
     private fun readSettings(): SettingsUiState {
         val provider = prefs.provider
         return SettingsUiState(
@@ -772,6 +799,10 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             continuousVoiceMode = prefs.continuousVoiceMode,
             dualBrainMode = prefs.dualBrainMode,
             whisperSttEnabled = prefs.whisperSttEnabled,
+            voiceStylePreset = prefs.voiceStylePreset,
+            voiceSpeed = prefs.voiceSpeed,
+            voicePitch = prefs.voicePitch,
+            customTtsUrl = prefs.customTtsUrl,
             onboardingDone = prefs.onboardingDone
         )
     }

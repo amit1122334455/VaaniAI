@@ -42,6 +42,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -81,6 +83,7 @@ import com.vaani.assistant.data.model.SarvamVoice
 import com.vaani.assistant.data.model.VoiceEngine
 import com.vaani.assistant.data.model.VoiceLanguage
 import com.vaani.assistant.data.model.VoicePhase
+import com.vaani.assistant.data.model.VoiceStylePreset
 import com.vaani.assistant.notifications.VaaniNotificationService
 import com.vaani.assistant.shizuku.ShizukuStatus
 import com.vaani.assistant.shizuku.VaaniShizukuBridge
@@ -140,7 +143,11 @@ fun StudioScreen(
     onSarvamKeyChange: (String) -> Unit = {},
     onSelectSarvamVoice: (SarvamVoice) -> Unit = {},
     onDualBrainModeChange: (Boolean) -> Unit = {},
-    onWhisperSttChange: (Boolean) -> Unit = {}
+    onWhisperSttChange: (Boolean) -> Unit = {},
+    onSelectVoiceStyle: (VoiceStylePreset) -> Unit = {},
+    onVoiceSpeedChange: (Float) -> Unit = {},
+    onVoicePitchChange: (Float) -> Unit = {},
+    onCustomTtsUrlChange: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     var studioTab by remember { mutableIntStateOf(0) } // 0=Look, 1=Voice, 2=AI, 3=Access
@@ -353,6 +360,11 @@ fun StudioScreen(
                             onSelectGeminiVoice = onSelectGeminiVoice,
                             onElevenLabsKeyChange = onElevenLabsKeyChange,
                             onElevenLabsVoiceIdChange = onElevenLabsVoiceIdChange,
+                            onSelectVoiceStyle = onSelectVoiceStyle,
+                            onVoiceSpeedChange = onVoiceSpeedChange,
+                            onVoicePitchChange = onVoicePitchChange,
+                            onCustomTtsUrlChange = onCustomTtsUrlChange,
+                            onPreviewVoice = { onTestMood(AvatarEmotion.LAUGH) },
                             onLanguageChange = onLanguageChange,
                             onContinuousModeChange = onContinuousModeChange,
                             onWhisperSttChange = onWhisperSttChange,
@@ -711,6 +723,11 @@ private fun StudioVoiceTab(
     onSelectGeminiVoice: (GeminiVoice) -> Unit,
     onElevenLabsKeyChange: (String) -> Unit,
     onElevenLabsVoiceIdChange: (String) -> Unit,
+    onSelectVoiceStyle: (VoiceStylePreset) -> Unit,
+    onVoiceSpeedChange: (Float) -> Unit,
+    onVoicePitchChange: (Float) -> Unit,
+    onCustomTtsUrlChange: (String) -> Unit,
+    onPreviewVoice: () -> Unit,
     onLanguageChange: (VoiceLanguage) -> Unit,
     onContinuousModeChange: (Boolean) -> Unit,
     onWhisperSttChange: (Boolean) -> Unit,
@@ -851,6 +868,97 @@ private fun StudioVoiceTab(
                 value = state.elevenLabsVoiceId,
                 onValueChange = onElevenLabsVoiceIdChange,
                 label = { Text("Custom Voice ID (Optional)") },
+                supportingText = {
+                    Text(
+                        "Free API locks community Voice Library IDs (402). App auto-falls back to Jessica / Sarvam Simran / Gemini Leda!",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VaaniColors.Ochre
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = studioTextFieldColors()
+            )
+        }
+    }
+
+    // 2b. Custom Voice Panel (Style Presets, Speed/Pitch Sliders, Live Preview & Optional Self-Hosted Server)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        StudioSectionHeader("Custom Voice Panel", badge = "FREE TUNING")
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .studioCard(cornerRadius = 22.dp, elevation = 8.dp)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ChipSection(
+                "Voice Style Preset",
+                VoiceStylePreset.entries.map { it.label },
+                VoiceStylePreset.entries.indexOf(state.voiceStylePreset)
+            ) {
+                onSelectVoiceStyle(VoiceStylePreset.entries[it])
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Speed", style = MaterialTheme.typography.labelMedium, color = VaaniColors.Bone)
+                    Text("${"%.2f".format(state.voiceSpeed)}x", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = VaaniColors.DustyRed)
+                }
+                Slider(
+                    value = state.voiceSpeed,
+                    onValueChange = onVoiceSpeedChange,
+                    valueRange = 0.80f..1.28f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = VaaniColors.DustyRed,
+                        activeTrackColor = VaaniColors.DustyRed,
+                        inactiveTrackColor = VaaniColors.SurfaceElevated
+                    )
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Pitch (Cute Brightness)", style = MaterialTheme.typography.labelMedium, color = VaaniColors.Bone)
+                    Text("${"%.2f".format(state.voicePitch)}x", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = VaaniColors.DustyRed)
+                }
+                Slider(
+                    value = state.voicePitch,
+                    onValueChange = onVoicePitchChange,
+                    valueRange = 0.85f..1.30f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = VaaniColors.DustyRed,
+                        activeTrackColor = VaaniColors.DustyRed,
+                        inactiveTrackColor = VaaniColors.SurfaceElevated
+                    )
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(VaaniColors.DustyRed)
+                    .springClickable(onClick = onPreviewVoice)
+                    .padding(vertical = 11.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                    Text(
+                        "▶ Preview Voice (${state.voiceStylePreset.label})",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (VaaniColors.IsLight) Color.White else Color(0xFF060913)
+                    )
+            }
+            OutlinedTextField(
+                value = state.customTtsUrl,
+                onValueChange = onCustomTtsUrlChange,
+                label = { Text("Custom Voice Server URL (Optional)") },
+                placeholder = { Text("https://your-colab-or-hf-space/tts", color = VaaniColors.Muted) },
+                supportingText = {
+                    Text(
+                        "Self-hosted F5-TTS / Chatterbox / XTTS endpoint returning audio/mp3 or wav.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VaaniColors.Muted
+                    )
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),

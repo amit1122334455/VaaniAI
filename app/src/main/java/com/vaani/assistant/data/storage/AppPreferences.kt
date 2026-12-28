@@ -16,6 +16,7 @@ import com.vaani.assistant.data.model.ParticleStyle
 import com.vaani.assistant.data.model.SarvamVoice
 import com.vaani.assistant.data.model.VoiceEngine
 import com.vaani.assistant.data.model.VoiceLanguage
+import com.vaani.assistant.data.model.VoiceStylePreset
 import java.io.File
 
 class AppPreferences(private val context: Context) {
@@ -106,6 +107,25 @@ class AppPreferences(private val context: Context) {
     var whisperSttEnabled: Boolean
         get() = prefs.getBoolean(KEY_WHISPER_STT, true)
         set(value) = prefs.edit().putBoolean(KEY_WHISPER_STT, value).apply()
+
+    var voiceStylePreset: VoiceStylePreset
+        get() {
+            val raw = prefs.getString(KEY_VOICE_STYLE, VoiceStylePreset.MINI_CUTE.name)
+            return VoiceStylePreset.entries.firstOrNull { it.name == raw } ?: VoiceStylePreset.MINI_CUTE
+        }
+        set(value) = prefs.edit().putString(KEY_VOICE_STYLE, value.name).apply()
+
+    var voiceSpeed: Float
+        get() = prefs.getFloat(KEY_VOICE_SPEED, 1.02f).coerceIn(0.80f, 1.28f)
+        set(value) = prefs.edit().putFloat(KEY_VOICE_SPEED, value.coerceIn(0.80f, 1.28f)).apply()
+
+    var voicePitch: Float
+        get() = prefs.getFloat(KEY_VOICE_PITCH, 1.08f).coerceIn(0.85f, 1.30f)
+        set(value) = prefs.edit().putFloat(KEY_VOICE_PITCH, value.coerceIn(0.85f, 1.30f)).apply()
+
+    var customTtsUrl: String
+        get() = prefs.getString(KEY_CUSTOM_TTS_URL, "")?.trim() ?: ""
+        set(value) = prefs.edit().putString(KEY_CUSTOM_TTS_URL, value.trim()).apply()
 
     // Sarvam AI (India's native sweet Hindi girl TTS)
     var sarvamApiKey: String
@@ -354,6 +374,10 @@ class AppPreferences(private val context: Context) {
         private const val KEY_MIGRATED_V13_MINI_VOICE = "voice_v13_mini_migrated"
         private const val KEY_DUAL_BRAIN = "ai_dual_brain_mode"
         private const val KEY_WHISPER_STT = "voice_whisper_stt_enabled"
+        private const val KEY_VOICE_STYLE = "voice_style_preset"
+        private const val KEY_VOICE_SPEED = "voice_speed_mult"
+        private const val KEY_VOICE_PITCH = "voice_pitch_mult"
+        private const val KEY_CUSTOM_TTS_URL = "voice_custom_tts_url"
         private const val KEY_VRM_NAME = "vrm_model_name"
         private const val KEY_THEME = "app_theme"
         private const val KEY_MIGRATED_V4_LIGHT = "ui_v4_porcelain_migrated"

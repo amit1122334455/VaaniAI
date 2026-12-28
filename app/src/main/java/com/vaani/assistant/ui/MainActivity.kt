@@ -406,7 +406,11 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         onSarvamKeyChange = vm::updateSarvamKey,
                         onSelectSarvamVoice = vm::selectSarvamVoice,
                         onDualBrainModeChange = vm::setDualBrainMode,
-                        onWhisperSttChange = vm::setWhisperSttEnabled
+                        onWhisperSttChange = vm::setWhisperSttEnabled,
+                        onSelectVoiceStyle = vm::selectVoiceStylePreset,
+                        onVoiceSpeedChange = vm::setVoiceSpeed,
+                        onVoicePitchChange = vm::setVoicePitch,
+                        onCustomTtsUrlChange = vm::setCustomTtsUrl
                     )
                 }
             }

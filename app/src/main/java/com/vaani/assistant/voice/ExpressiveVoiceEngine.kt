@@ -104,9 +104,11 @@ class ExpressiveVoiceEngine(
             val sarvamKey = preferences.sarvamApiKey
             val geminiKey = preferences.getApiKey(AiProvider.GEMINI)
             val elevenKey = preferences.elevenLabsApiKey
+            val customUrl = preferences.customTtsUrl
             val errors = mutableListOf<String>()
 
-            val played = when (engine) {
+            // Priority 0: Optional user-hosted custom TTS server (F5-TTS / Chatterbox / XTTS on Colab/HF)
+            val played = (customUrl.startsWith("http", true) && tryCustomTtsServer(clean, customUrl, languageCode, errors)) || when (engine) {
                 VoiceEngine.SARVAM -> {
                     when {
                         sarvamKey.isNotBlank() && trySarvamAi(clean, emotion, sarvamKey, languageCode, errors) -> true
@@ -182,6 +184,50 @@ class ExpressiveVoiceEngine(
         scope.cancel()
     }
 
+    // ─── Optional Custom TTS Server (F5-TTS / Chatterbox / XTTS Colab/HF) ──
+
+    private suspend fun tryCustomTtsServer(
+        text: String,
+        url: String,
+        languageCode: String,
+        errors: MutableList<String>
+    ): Boolean {
+        val style = preferences.voiceStylePreset
+        val tempFile = runCatching {
+            val body = JSONObject()
+                .put("text", text)
+                .put("language", if (languageCode.startsWith("en")) "en" else "hi")
+                .put("style", style.name.lowercase())
+                .put("speed", preferences.voiceSpeed)
+                .put("pitch", preferences.voicePitch)
+            val req = Request.Builder()
+                .url(url)
+                .post(body.toString().toRequestBody(jsonMedia))
+                .build()
+            http.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) {
+                    errors.add("Custom TTS HTTP ${res.code}")
+                    return@use null
+                }
+                val bytes = res.body?.bytes()
+                if (bytes == null || bytes.size < 256) {
+                    errors.add("Custom TTS returned empty audio")
+                    return@use null
+                }
+                val ext = if (res.header("Content-Type")?.contains("wav", true) == true) "wav" else "mp3"
+                File(context.cacheDir, "vaani_custom_${System.currentTimeMillis()}.$ext").apply {
+                    writeBytes(bytes)
+                }
+            }
+        }.getOrElse {
+            errors.add("Custom TTS error: ${it.message?.take(45) ?: "network"}")
+            null
+        } ?: return false
+        _voiceStatus.value = "Playing: Custom Voice Server"
+        playMp3File(tempFile)
+        return true
+    }
+
     // ─── Sarvam AI (India's Native Sweet Hindi Girl TTS — bulbul:v3) ───
 
     private suspend fun trySarvamAi(
@@ -192,7 +238,7 @@ class ExpressiveVoiceEngine(
         errors: MutableList<String>
     ): Boolean {
         val speaker = preferences.sarvamVoice.apiName
-        val pace = when (emotion) {
+        val basePace = when (emotion) {
             AvatarEmotion.SHY -> 0.94
             AvatarEmotion.SLEEPY -> 0.89
             AvatarEmotion.LOVE -> 0.96
@@ -200,6 +246,7 @@ class ExpressiveVoiceEngine(
             AvatarEmotion.SAD -> 0.93
             else -> 0.99
         }
+        val pace = (basePace * preferences.voiceSpeed * preferences.voiceStylePreset.paceMult).coerceIn(0.75, 1.35)
         val lang = if (languageCode.startsWith("en")) "en-IN" else "hi-IN"
         var lastError = "Sarvam AI failed"
 
@@ -435,8 +482,8 @@ class ExpressiveVoiceEngine(
         errors: MutableList<String>
     ): Boolean {
         var lastError = "ElevenLabs failed"
-        // Soft, warm, gentle & responsive human delivery (fast latency + never shouty!)
-        val (stability, style, speed) = when (emotion) {
+        // Soft, warm, gentle & responsive human delivery tuned by user's Voice Panel speed!
+        val (stability, style, baseSpeed) = when (emotion) {
             AvatarEmotion.SHY -> Triple(0.68, 0.14, 0.94)
             AvatarEmotion.LOVE -> Triple(0.66, 0.16, 0.96)
             AvatarEmotion.SLEEPY -> Triple(0.74, 0.10, 0.92)
@@ -448,9 +495,15 @@ class ExpressiveVoiceEngine(
             AvatarEmotion.SURPRISED -> Triple(0.55, 0.20, 1.00)
             else -> Triple(0.65, 0.14, 0.97)
         }
+        val speed = (baseSpeed * preferences.voiceSpeed).coerceIn(0.78, 1.20)
 
-        // Candidate voice IDs: user's chosen preset first, then query account's actual allowed voices if rejected
-        val voiceCandidates = mutableListOf(preferences.elevenLabsVoiceId)
+        // Candidate voice IDs: user's chosen preset FIRST, then free unlocked premade cute voices (Jessica/Sarah)
+        // in case a community Voice Library ID (like Mini) hits ElevenLabs free-tier HTTP 402!
+        val voiceCandidates = mutableListOf(
+            preferences.elevenLabsVoiceId,
+            "cgSgspJ2msm6clMCkdW9", // Jessica (free unlocked playful)
+            "EXAVITQu4vr4xnSDxMaL"  // Sarah (free unlocked soft)
+        ).distinct().toMutableList()
         // Prefer ultra-low-latency eleven_flash_v2_5 FIRST (~5x faster replies, native language_code="hi"!)
         val modelCandidates = listOf("eleven_flash_v2_5", "eleven_multilingual_v2", "eleven_turbo_v2_5")
 
@@ -629,7 +682,7 @@ class ExpressiveVoiceEngine(
             androidTts?.setLanguage(Locale("en", "IN"))
         }
 
-        val (pitch, rate) = when (emotion) {
+        val (basePitch, baseRate) = when (emotion) {
             AvatarEmotion.LAUGH -> 1.18f to 1.09f
             AvatarEmotion.PLAYFUL -> 1.17f to 1.05f
             AvatarEmotion.ANGRY -> 1.06f to 1.03f
@@ -641,6 +694,8 @@ class ExpressiveVoiceEngine(
             AvatarEmotion.SAD -> 1.02f to 0.92f
             else -> 1.10f to 1.01f
         }
+        val pitch = (basePitch * (preferences.voicePitch / 1.08f) * preferences.voiceStylePreset.pitchMult / 1.05f).coerceIn(0.80f, 1.45f)
+        val rate = (baseRate * preferences.voiceSpeed).coerceIn(0.75f, 1.38f)
         androidTts?.setPitch(pitch)
         androidTts?.setSpeechRate(rate)
         androidTts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
@@ -658,10 +713,12 @@ class ExpressiveVoiceEngine(
     }
 
     private fun buildEmotionStylePrompt(emotion: AvatarEmotion): String {
-        val personality = if (preferences.cutePersonality) {
-            "in a sweet, warm, playful young human voice like a close cute best friend"
-        } else {
-            "in a warm, natural, calm human voice"
+        val stylePreset = preferences.voiceStylePreset
+        val personality = stylePreset.promptHint
+        val paceNote = when {
+            preferences.voiceSpeed >= 1.12f -> "Speak at a slightly brisk lively pace."
+            preferences.voiceSpeed <= 0.90f -> "Speak softly and unhurriedly."
+            else -> "Speak at a natural conversational pace."
         }
         val feeling = when (emotion) {
             AvatarEmotion.LAUGH -> "laughing softly with a cute natural giggle and bright cheerful smile"
@@ -676,7 +733,7 @@ class ExpressiveVoiceEngine(
             AvatarEmotion.CURIOUS -> "sounding genuinely curious and friendly"
             else -> "sounding natural, warm and friendly"
         }
-        return "Read aloud $personality, $feeling. If there is Hindi or Hinglish, pronounce it naturally like a real Indian speaker."
+        return "Read aloud $personality, $feeling. $paceNote If there is Hindi or Hinglish, pronounce it naturally like a real young Indian speaker."
     }
 
     private fun cleanForSpeech(text: String): String = text

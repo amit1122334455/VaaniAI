@@ -46,6 +46,38 @@ enum class SarvamVoice(val apiName: String, val label: String) {
     ANUSHKA("anushka", "Anushka (Expressive)")
 }
 
+enum class VoiceStylePreset(
+    val label: String,
+    val promptHint: String,
+    val paceMult: Float,
+    val pitchMult: Float
+) {
+    MINI_CUTE(
+        "Mini Cute ⭐",
+        "in a young, super bright, lively, adorable Indian girl voice with sweet energetic warmth, joyful smile, tiny natural giggles, and expressive Hindi cadence",
+        1.03f,
+        1.09f
+    ),
+    SOFT_SHY(
+        "Soft & Shy",
+        "in a soft, gentle, slightly blushing sweet young voice with warm delicate pauses and a shy smile",
+        0.95f,
+        1.05f
+    ),
+    WARM_CALM(
+        "Warm & Calm",
+        "in a warm, soothing, natural conversational Indian companion voice that feels caring and grounded",
+        0.98f,
+        1.00f
+    ),
+    PLAYFUL_TEASE(
+        "Playful",
+        "in a cheeky, teasing, bouncy youthful voice with bright energy and playful charm",
+        1.06f,
+        1.11f
+    )
+}
+
 enum class AvatarMode(val label: String) {
     ANIME_2D("Anime 2D"),
     VRM_3D("3D Anime")
