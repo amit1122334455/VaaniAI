@@ -91,7 +91,8 @@ class AgentOrchestrator(
         val result = try {
             when (provider) {
                 AiProvider.GEMINI -> runGeminiWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
-                AiProvider.GROQ, AiProvider.OPENROUTER -> runOpenAiLoop(provider, cleanInput, history, apiKey, model, onStepUpdate, quietMode)
+                AiProvider.GROQ -> runGroqWithFallback(cleanInput, history, apiKey, model, onStepUpdate, quietMode)
+                AiProvider.OPENROUTER -> runOpenAiLoop(provider, cleanInput, history, apiKey, model, onStepUpdate, quietMode)
             }
         } catch (e: IOException) {
             val offline = OfflineCommandRouter.tryHandle(cleanInput, toolExecutor)
@@ -177,6 +178,43 @@ class AgentOrchestrator(
         throw lastError ?: IllegalStateException("All Gemini models unavailable right now.")
     }
 
+    private suspend fun runGroqWithFallback(
+        userText: String,
+        history: List<ChatMessage>,
+        apiKey: String,
+        primaryModel: String,
+        onStepUpdate: ((String) -> Unit)?,
+        quietMode: Boolean
+    ): AgentResponse {
+        val candidates = listOf(
+            primaryModel,
+            "qwen/qwen3.8-27b",
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b"
+        ).filter { it.isNotBlank() }.distinct()
+
+        var lastError: Exception? = null
+        for ((idx, modelId) in candidates.withIndex()) {
+            try {
+                return runOpenAiLoop(AiProvider.GROQ, userText, history, apiKey, modelId, onStepUpdate, quietMode)
+            } catch (e: IOException) {
+                throw e
+            } catch (e: Exception) {
+                val msg = e.message.orEmpty()
+                val retryable = msg.contains("429") || msg.contains("503") || msg.contains("500") ||
+                    msg.contains("404") || msg.contains("400") || msg.contains("decommissioned", true) ||
+                    msg.contains("not found", true) || msg.contains("rate", true) || msg.contains("overload", true)
+                if (!retryable) throw e
+                lastError = e
+                if (idx < candidates.lastIndex) {
+                    onStepUpdate?.invoke("Switching Groq model…")
+                    kotlinx.coroutines.delay(if (msg.contains("429")) 450L else 200L)
+                }
+            }
+        }
+        throw lastError ?: IllegalStateException("All Groq models unavailable right now.")
+    }
+
     private suspend fun tryCrossProviderFallback(
         failedProvider: AiProvider,
         userText: String,
@@ -191,7 +229,11 @@ class AgentOrchestrator(
             val altModel = preferences.getModel(alt)
             val ok = runCatching {
                 onStepUpdate?.invoke("Using ${alt.displayName} backup…")
-                runOpenAiLoop(alt, userText, history, altKey, altModel, onStepUpdate, quietMode)
+                if (alt == AiProvider.GROQ) {
+                    runGroqWithFallback(userText, history, altKey, altModel, onStepUpdate, quietMode)
+                } else {
+                    runOpenAiLoop(alt, userText, history, altKey, altModel, onStepUpdate, quietMode)
+                }
             }.getOrNull()
             if (ok != null) return ok
         }

@@ -939,6 +939,11 @@ private fun StudioAiTab(
                 ChipSection("Fast Gemini Models (Auto-fallback ON)", quickModels, quickModels.indexOf(state.model)) {
                     onModelChange(quickModels[it])
                 }
+            } else if (state.provider == AiProvider.GROQ) {
+                val groqModels = listOf("qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b")
+                ChipSection("Top Groq Models (Vision + Auto-fallback)", groqModels, groqModels.indexOf(state.model)) {
+                    onModelChange(groqModels[it])
+                }
             }
         }
     }

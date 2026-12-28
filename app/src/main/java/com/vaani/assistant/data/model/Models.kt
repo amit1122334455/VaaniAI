@@ -18,7 +18,7 @@ enum class AiProvider(
     ),
     GROQ(
         displayName = "Groq",
-        defaultModel = "llama-3.3-70b-versatile",
+        defaultModel = "qwen/qwen3.8-27b",
         baseUrl = "https://api.groq.com/openai/v1/chat/completions",
         keyHint = "gsk_...",
         keyConsoleUrl = "console.groq.com"

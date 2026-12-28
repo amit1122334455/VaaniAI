@@ -40,8 +40,12 @@ class AppPreferences(private val context: Context) {
     fun getModel(provider: AiProvider): String {
         val saved = prefs.getString("model_${provider.name}", "")?.trim()
         if (saved.isNullOrEmpty()) return provider.defaultModel
-        // Auto-migrate retired Gemini 2.5 Flash default for new users
+        // Auto-migrate retired/older defaults
         if (provider == AiProvider.GEMINI && saved == "gemini-2.5-flash") {
+            prefs.edit().putString("model_${provider.name}", provider.defaultModel).apply()
+            return provider.defaultModel
+        }
+        if (provider == AiProvider.GROQ && saved == "llama-3.3-70b-versatile") {
             prefs.edit().putString("model_${provider.name}", provider.defaultModel).apply()
             return provider.defaultModel
         }
