@@ -47,24 +47,36 @@ fun CuteAmbientBackground(
                 val h = size.height
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(accent.copy(alpha = if (isLight) 0.11f else 0.17f), Color.Transparent),
-                        center = Offset(w * 0.50f, h * 0.12f),
+                        colors = listOf(accent.copy(alpha = if (isLight) 0.12f else 0.22f), Color.Transparent),
+                        center = Offset(w * 0.22f, h * 0.10f),
                         radius = w * 0.85f
                     ),
                     radius = w * 0.85f,
-                    center = Offset(w * 0.50f, h * 0.12f)
+                    center = Offset(w * 0.22f, h * 0.10f)
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            (if (isLight) Color(0xFF9F7AEA) else primary).copy(alpha = if (isLight) 0.055f else 0.045f),
+                            Color(0xFF8B5CF6).copy(alpha = if (isLight) 0.08f else 0.19f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.90f, h * 0.80f),
-                        radius = w * 0.65f
+                        center = Offset(w * 0.86f, h * 0.26f),
+                        radius = w * 0.78f
                     ),
-                    radius = w * 0.65f,
-                    center = Offset(w * 0.90f, h * 0.80f)
+                    radius = w * 0.78f,
+                    center = Offset(w * 0.86f, h * 0.26f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            (if (isLight) Color(0xFF0EA5E9) else Color(0xFF6366F1)).copy(alpha = if (isLight) 0.06f else 0.12f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.60f, h * 0.86f),
+                        radius = w * 0.72f
+                    ),
+                    radius = w * 0.72f,
+                    center = Offset(w * 0.60f, h * 0.86f)
                 )
             }
         }

@@ -164,6 +164,8 @@ class AgentOrchestrator(
     ): AgentResponse {
         val candidates = listOf(
             primaryModel,
+            "gemini-3.8-flash",
+            "gemini-3.5-flash-lite",
             "gemini-flash-lite-latest"
         ).filter { it.isNotBlank() }.distinct()
 
@@ -189,7 +191,7 @@ class AgentOrchestrator(
                 lastError = e
                 if (idx < candidates.lastIndex) {
                     emitStep(onStepUpdate, "Switching model…")
-                    kotlinx.coroutines.delay(250L)
+                    kotlinx.coroutines.delay(120L)
                 }
             }
         }
@@ -206,6 +208,7 @@ class AgentOrchestrator(
     ): AgentResponse {
         val candidates = listOf(
             primaryModel,
+            "llama-3.3-70b-versatile",
             "qwen/qwen3.8-27b",
             "openai/gpt-oss-120b",
             "openai/gpt-oss-20b"
@@ -228,7 +231,7 @@ class AgentOrchestrator(
                 lastError = e
                 if (idx < candidates.lastIndex) {
                     emitStep(onStepUpdate, "Switching Groq model…")
-                    kotlinx.coroutines.delay(if (msg.contains("429")) 450L else 200L)
+                    kotlinx.coroutines.delay(if (msg.contains("429")) 220L else 100L)
                 }
             }
         }

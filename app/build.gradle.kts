@@ -12,8 +12,8 @@ android {
         applicationId = "com.vaani.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "11.0.0"
+        versionCode = 27
+        versionName = "12.0.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -73,4 +73,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
     implementation(libs.androidx.webkit)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 }

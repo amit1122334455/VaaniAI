@@ -142,6 +142,8 @@ enum class AppTab(val label: String, val icon: ImageVector) {
 }
 
 private fun togglePairedTheme(current: AppThemeId): AppThemeId = when (current) {
+    AppThemeId.AURORA_GLASS -> AppThemeId.AURORA_LIGHT
+    AppThemeId.AURORA_LIGHT -> AppThemeId.AURORA_GLASS
     AppThemeId.LAVENDER_SILK -> AppThemeId.LAVENDER_DUSK
     AppThemeId.IVORY_LIGHT -> AppThemeId.MATTE_EDITORIAL
     AppThemeId.SAKURA_LIGHT -> AppThemeId.SAKURA_NIGHT
@@ -150,7 +152,7 @@ private fun togglePairedTheme(current: AppThemeId): AppThemeId = when (current) 
     AppThemeId.MATTE_EDITORIAL -> AppThemeId.IVORY_LIGHT
     AppThemeId.SAKURA_NIGHT -> AppThemeId.SAKURA_LIGHT
     AppThemeId.MIDNIGHT_OCEAN -> AppThemeId.FROST_LIGHT
-    else -> AppThemeId.LAVENDER_SILK
+    else -> AppThemeId.AURORA_GLASS
 }
 
 class MainActivity : ComponentActivity() {

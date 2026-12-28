@@ -148,6 +148,9 @@ fun StudioScreen(
     val micOk = refreshKey >= 0 && hasPerm(Manifest.permission.RECORD_AUDIO)
     val contactsOk = refreshKey >= 0 && hasPerm(Manifest.permission.READ_CONTACTS)
     val callOk = refreshKey >= 0 && hasPerm(Manifest.permission.CALL_PHONE)
+    val answerCallsOk = refreshKey >= 0 && if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        hasPerm(Manifest.permission.ANSWER_PHONE_CALLS)
+    } else true
     val notifOk = refreshKey >= 0 && if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         hasPerm(Manifest.permission.POST_NOTIFICATIONS)
     } else true
@@ -155,7 +158,14 @@ fun StudioScreen(
     val brightnessOk = refreshKey >= 0 && Settings.System.canWrite(context)
     val accessOk = refreshKey >= 0 && VaaniAccessibilityService.isEnabled(context)
     val notifListenerOk = refreshKey >= 0 && VaaniNotificationService.isEnabled(context)
-    val permReadyCount = listOf(micOk, contactsOk, callOk, notifOk, overlayOk, brightnessOk, accessOk, notifListenerOk).count { it }
+    val batteryOk = refreshKey >= 0 && runCatching {
+        val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+        pm.isIgnoringBatteryOptimizations(context.packageName)
+    }.getOrDefault(false)
+    val permReadyCount = listOf(
+        micOk, contactsOk, callOk, answerCallsOk, notifOk,
+        overlayOk, brightnessOk, accessOk, notifListenerOk, batteryOk
+    ).count { it }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -371,9 +381,11 @@ fun StudioScreen(
                             permReadyCount = permReadyCount,
                             accessOk = accessOk,
                             notifListenerOk = notifListenerOk,
+                            batteryOk = batteryOk,
                             micOk = micOk,
                             contactsOk = contactsOk,
                             callOk = callOk,
+                            answerCallsOk = answerCallsOk,
                             notifOk = notifOk,
                             overlayOk = overlayOk,
                             brightnessOk = brightnessOk,
@@ -1056,22 +1068,25 @@ private fun StudioAccessTab(
     permReadyCount: Int,
     accessOk: Boolean,
     notifListenerOk: Boolean,
+    batteryOk: Boolean,
     micOk: Boolean,
     contactsOk: Boolean,
     callOk: Boolean,
+    answerCallsOk: Boolean,
     notifOk: Boolean,
     overlayOk: Boolean,
     brightnessOk: Boolean,
     onRequestRuntimePermissions: (Array<String>) -> Unit
 ) {
     val context = LocalContext.current
-    val progress = permReadyCount / 8f
+    val totalPerms = 10
+    val progress = permReadyCount / totalPerms.toFloat()
 
-    // 1. Readiness Progress Hero Card
+    // 1. All Access Readiness Hero Card
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .studioCard(cornerRadius = 22.dp, elevation = 8.dp)
+            .studioCard(cornerRadius = 22.dp, elevation = 10.dp)
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
@@ -1080,8 +1095,18 @@ private fun StudioAccessTab(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text("System Readiness", style = MaterialTheme.typography.titleMedium, color = VaaniColors.Bone)
-            StudioBadge("$permReadyCount / 8 READY", tint = if (permReadyCount >= 6) VaaniColors.Sage else VaaniColors.Ochre)
+            Column(modifier = Modifier.weight(1f)) {
+                Text("All Access Control", style = MaterialTheme.typography.titleMedium, color = VaaniColors.Bone)
+                Text(
+                    if (permReadyCount == totalPerms) "All powers active — zero interruptions!" else "Enable missing items for full hands-free control.",
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+                    color = VaaniColors.Muted
+                )
+            }
+            StudioBadge(
+                "$permReadyCount / $totalPerms READY",
+                tint = if (permReadyCount == totalPerms) VaaniColors.Sage else if (permReadyCount >= 7) VaaniColors.DustyRed else VaaniColors.Ochre
+            )
         }
         Box(
             modifier = Modifier
@@ -1095,7 +1120,7 @@ private fun StudioAccessTab(
                     .fillMaxWidth(progress.coerceIn(0.05f, 1f))
                     .height(8.dp)
                     .clip(CircleShape)
-                    .background(if (permReadyCount >= 6) VaaniColors.Sage else VaaniColors.DustyRed)
+                    .background(if (permReadyCount == totalPerms) VaaniColors.Sage else VaaniColors.DustyRed)
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1109,6 +1134,7 @@ private fun StudioAccessTab(
                             add(Manifest.permission.RECORD_AUDIO)
                             add(Manifest.permission.READ_CONTACTS)
                             add(Manifest.permission.CALL_PHONE)
+                            add(Manifest.permission.READ_PHONE_STATE)
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                 add(Manifest.permission.ANSWER_PHONE_CALLS)
                             }
@@ -1121,7 +1147,7 @@ private fun StudioAccessTab(
                     .padding(vertical = 11.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("Allow Basic (1 Tap)", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = Color.White)
+                Text("Allow All Basic", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = Color(0xFF060913))
             }
             Box(
                 modifier = Modifier
@@ -1147,16 +1173,34 @@ private fun StudioAccessTab(
         )
     }
 
-    // 2. Inset Permission Rows Card
+    // 2. Inset Permission Rows Card (10 essential capabilities)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Permissions & Services")
+        StudioSectionHeader("System Access & Services", badge = "$permReadyCount/$totalPerms")
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .studioCard(cornerRadius = 22.dp, elevation = 8.dp)
         ) {
-            InsetPermissionRow("Screen Control", "WhatsApp/IG tap, like & scroll", accessOk, "Open") {
+            InsetPermissionRow("Screen Control (Required)", "Scroll, swipe, tap, panel & call fallback", accessOk, "Open") {
                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            StudioInsetDivider()
+            InsetPermissionRow("Battery Unrestricted", "Prevents Android from killing scroll/orb", batteryOk, "Open") {
+                runCatching {
+                    context.startActivity(
+                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                            .setData(Uri.parse("package:${context.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                }.onFailure {
+                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+            StudioInsetDivider()
+            InsetPermissionRow("Answer / End Calls", "Hands-free 'call uthao / kaat do'", answerCallsOk) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    onRequestRuntimePermissions(arrayOf(Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE))
+                }
             }
             StudioInsetDivider()
             InsetPermissionRow("Notification Reader", "Read & voice-reply alerts", notifListenerOk, "Open") {

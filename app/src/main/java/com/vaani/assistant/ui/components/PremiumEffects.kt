@@ -289,11 +289,11 @@ fun StudioBrandMark(
                 spotColor = accent.copy(alpha = 0.34f)
             )
             .clip(shape)
-            .background(Color(0xFF161221))
+            .background(Color(0xFF060913))
             .border(
-                width = 0.85.dp,
+                width = 0.9.dp,
                 brush = Brush.linearGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.32f), accent.copy(alpha = 0.30f))
+                    colors = listOf(Color(0xFF22D3EE).copy(alpha = 0.55f), Color(0xFF8B5CF6).copy(alpha = 0.45f))
                 ),
                 shape = shape
             ),

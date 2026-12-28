@@ -41,11 +41,7 @@ class AppPreferences(private val context: Context) {
         val saved = prefs.getString("model_${provider.name}", "")?.trim()
         if (saved.isNullOrEmpty()) return provider.defaultModel
         // Auto-migrate retired/older defaults
-        if (provider == AiProvider.GEMINI && saved == "gemini-2.5-flash") {
-            prefs.edit().putString("model_${provider.name}", provider.defaultModel).apply()
-            return provider.defaultModel
-        }
-        if (provider == AiProvider.GROQ && saved == "llama-3.3-70b-versatile") {
+        if (provider == AiProvider.GEMINI && (saved == "gemini-2.5-flash" || saved == "gemini-3.5-flash-lite")) {
             prefs.edit().putString("model_${provider.name}", provider.defaultModel).apply()
             return provider.defaultModel
         }
@@ -232,26 +228,24 @@ class AppPreferences(private val context: Context) {
     val hasCustomVrm: Boolean
         get() = customVrmFile.exists() && customVrmFile.length() > 1024L
 
-    // Theme & Character Customization (defaults to Lavender Silk matching Bhumika's portrait in v10.0)
+    // Theme & Character Customization (v12.0 defaults to flagship Aurora Glass dark theme)
     var appTheme: AppThemeId
         get() {
-            if (!prefs.getBoolean(KEY_MIGRATED_V10_LAVENDER, false)) {
+            if (!prefs.getBoolean(KEY_MIGRATED_V12_AURORA, false)) {
                 prefs.edit()
-                    .putString(KEY_AVATAR_MODE, AvatarMode.ANIME_2D.name)
-                    .putString(KEY_THEME, AppThemeId.LAVENDER_SILK.name)
-                    .putString(KEY_FRAME, AvatarFrame.ROUNDED.name)
-                    .putString(KEY_CHARACTER, CharacterId.BHUMIKA.name)
-                    .putBoolean(KEY_MIGRATED_V10_LAVENDER, true)
+                    .putString(KEY_THEME, AppThemeId.AURORA_GLASS.name)
+                    .putString(KEY_BG_STYLE, BackgroundStyle.GLOW.name)
+                    .putBoolean(KEY_MIGRATED_V12_AURORA, true)
                     .apply()
-                return AppThemeId.LAVENDER_SILK
+                return AppThemeId.AURORA_GLASS
             }
-            val raw = prefs.getString(KEY_THEME, AppThemeId.LAVENDER_SILK.name)
-            return AppThemeId.entries.firstOrNull { it.name == raw } ?: AppThemeId.LAVENDER_SILK
+            val raw = prefs.getString(KEY_THEME, AppThemeId.AURORA_GLASS.name)
+            return AppThemeId.entries.firstOrNull { it.name == raw } ?: AppThemeId.AURORA_GLASS
         }
         set(value) {
             prefs.edit()
                 .putString(KEY_THEME, value.name)
-                .putBoolean(KEY_MIGRATED_V10_LAVENDER, true)
+                .putBoolean(KEY_MIGRATED_V12_AURORA, true)
                 .apply()
         }
 
@@ -334,6 +328,7 @@ class AppPreferences(private val context: Context) {
         private const val KEY_AVATAR_MODE = "avatar_mode"
         private const val KEY_MIGRATED_V9_3D = "ui_v9_builtin_3d_migrated"
         private const val KEY_MIGRATED_V10_LAVENDER = "ui_v10_lavender_2d_migrated"
+        private const val KEY_MIGRATED_V12_AURORA = "ui_v12_aurora_migrated"
         private const val KEY_VRM_NAME = "vrm_model_name"
         private const val KEY_THEME = "app_theme"
         private const val KEY_MIGRATED_V4_LIGHT = "ui_v4_porcelain_migrated"

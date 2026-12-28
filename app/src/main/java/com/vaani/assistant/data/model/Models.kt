@@ -11,14 +11,14 @@ enum class AiProvider(
 ) {
     GEMINI(
         displayName = "Gemini",
-        defaultModel = "gemini-3.5-flash-lite",
+        defaultModel = "gemini-3.8-flash",
         baseUrl = "https://generativelanguage.googleapis.com/v1beta",
         keyHint = "AQ. / AIza...",
         keyConsoleUrl = "aistudio.google.com"
     ),
     GROQ(
         displayName = "Groq",
-        defaultModel = "qwen/qwen3.8-27b",
+        defaultModel = "llama-3.3-70b-versatile",
         baseUrl = "https://api.groq.com/openai/v1/chat/completions",
         keyHint = "gsk_...",
         keyConsoleUrl = "console.groq.com"
@@ -62,7 +62,10 @@ enum class AppThemeId(
     val accentHex: Long,
     val isLight: Boolean = false
 ) {
-    // Designer Editorial Light Themes (Default matches Bhumika's lavender kurti & cream backdrop)
+    // v12.0 Flagship Glassy Aurora Themes (Default)
+    AURORA_GLASS("Aurora Glass", 0xFF060913, 0xFF0E1526, 0xFF151F35, 0xFF263452, 0xFFF0F6FF, 0xFF93A8CA, 0xFF22D3EE),
+    AURORA_LIGHT("Aurora Mist", 0xFFF1F7FD, 0xFFFFFFFF, 0xFFE3EEF9, 0xFFCBE0F4, 0xFF0B1424, 0xFF4A6280, 0xFF0284C7, isLight = true),
+    // Designer Editorial Light Themes
     LAVENDER_SILK("Lavender", 0xFFF7F4FA, 0xFFFFFFFF, 0xFFEEE8F5, 0xFFDED4EB, 0xFF1E1729, 0xFF6B5D7F, 0xFF8358C7, isLight = true),
     IVORY_LIGHT("Porcelain", 0xFFF6F4F0, 0xFFFFFFFF, 0xFFEDEAE3, 0xFFE0DCD3, 0xFF171513, 0xFF66615A, 0xFFD45542, isLight = true),
     SAKURA_LIGHT("Blossom", 0xFFFCF4F7, 0xFFFFFFFF, 0xFFF4E6EC, 0xFFE7D0DA, 0xFF24161D, 0xFF775565, 0xFFD14C7B, isLight = true),

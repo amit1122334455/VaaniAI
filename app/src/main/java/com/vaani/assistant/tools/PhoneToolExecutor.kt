@@ -98,14 +98,16 @@ class PhoneToolExecutor(
                 durationMs = args.optLong("duration_ms", 2500L),
                 label = args.optString("label")
             )
+            "answer_call" -> handleCallActionSuspend(answer = true)
+            "end_call" -> handleCallActionSuspend(answer = false)
             "open_website" -> {
                 val r = openWebsite(args.optString("url"))
-                if (r.ok) delay(1050L)
+                if (r.ok) delay(600L)
                 r
             }
             else -> {
                 val r = execute(toolName, args)
-                if (toolName == "open_app" && r.ok) delay(950L)
+                if (toolName == "open_app" && r.ok) delay(600L)
                 r
             }
         }
@@ -540,6 +542,20 @@ class PhoneToolExecutor(
         return ok("open_settings_panel", "Opened $label panel", "Opened $label panel.")
     }
 
+    private suspend fun handleCallActionSuspend(answer: Boolean): ToolExecutionResult {
+        val primary = handleCallAction(answer)
+        if (primary.ok) return primary
+        // Final fallback for swipe-to-answer/decline handles on Nothing OS & Google Dialer
+        val a11y = VaaniAccessibilityService.instance ?: return primary
+        val swiped = a11y.swipeHandleForCall(answer)
+        return if (swiped) {
+            val label = if (answer) "Answered call" else "Declined call"
+            ok(if (answer) "answer_call" else "end_call", label, "$label (swipe).")
+        } else {
+            primary
+        }
+    }
+
     @android.annotation.SuppressLint("MissingPermission", "NewApi")
     private fun handleCallAction(answer: Boolean): ToolExecutionResult {
         val tm = context.getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
@@ -560,11 +576,11 @@ class PhoneToolExecutor(
         }
         // Fallback: click Answer / Decline / End button directly via AccessibilityService
         val a11y = VaaniAccessibilityService.instance
-            ?: return fail(if (answer) "answer_call" else "end_call", "Call control", "Allow 'Answer phone calls' or enable Screen Control.")
+            ?: return fail(if (answer) "answer_call" else "end_call", "Call control", "Allow 'Answer Calls' or enable Screen Control in Studio → Access.")
         val keywords = if (answer) {
-            listOf("Answer", "Accept", "Pick up", "उत्तर", "स्वीकार", "उठाएँ")
+            listOf("Answer call", "Answer", "Accept", "Pick up", "Swipe up to answer", "उत्तर", "स्वीकार", "उठाएँ", "उठाएं")
         } else {
-            listOf("Decline", "Reject", "End call", "End", "Hang up", "अस्वीकार", "काटें", "बंद करें")
+            listOf("Decline call", "Decline", "Reject", "End call", "End", "Hang up", "Dismiss", "Swipe down to decline", "अस्वीकार", "काटें", "बंद करें")
         }
         val tapped = a11y.tapFirstMatchingSync(keywords)
         return if (tapped) {
@@ -716,7 +732,7 @@ class PhoneToolExecutor(
             ?: return fail("tap_element", "Screen Control OFF", "Enable Bhumika AI Screen Control in Permissions first.")
         val payload = svc.tapElement(nodeId, targetText)
         val isOk = payload.optBoolean("ok", false)
-        if (isOk) delay(550L)
+        if (isOk) delay(220L)
         return ToolExecutionResult(
             toolName = "tap_element",
             ok = isOk,
@@ -731,7 +747,7 @@ class PhoneToolExecutor(
             ?: return fail("double_tap_screen", "Screen Control OFF", "Enable Bhumika AI Screen Control in Permissions first.")
         val payload = svc.doubleTapAtPercent(xPct, yPct)
         val isOk = payload.optBoolean("ok", false)
-        if (isOk) delay(400L)
+        if (isOk) delay(200L)
         return ToolExecutionResult(
             toolName = "double_tap_screen",
             ok = isOk,
@@ -752,7 +768,7 @@ class PhoneToolExecutor(
         if (text.isBlank()) return fail("type_text", "Type text", "Text to type is empty.")
         val payload = svc.typeText(text, nodeId, fieldHint, pressSend)
         val isOk = payload.optBoolean("ok", false)
-        if (isOk) delay(350L)
+        if (isOk) delay(180L)
         return ToolExecutionResult(
             toolName = "type_text",
             ok = isOk,
@@ -767,7 +783,7 @@ class PhoneToolExecutor(
             ?: return fail("scroll_screen", "Screen Control OFF", "Enable Bhumika AI Screen Control in Permissions first.")
         val payload = svc.scrollScreen(direction)
         val isOk = payload.optBoolean("ok", false)
-        if (isOk) delay(550L)
+        if (isOk) delay(180L)
         return ToolExecutionResult(
             toolName = "scroll_screen",
             ok = isOk,
@@ -782,7 +798,7 @@ class PhoneToolExecutor(
             ?: return fail("global_action", "Screen Control OFF", "Enable Bhumika AI Screen Control in Permissions first.")
         val payload = svc.doGlobalAction(action)
         val isOk = payload.optBoolean("ok", false)
-        if (isOk) delay(450L)
+        if (isOk) delay(180L)
         return ToolExecutionResult(
             toolName = "global_action",
             ok = isOk,

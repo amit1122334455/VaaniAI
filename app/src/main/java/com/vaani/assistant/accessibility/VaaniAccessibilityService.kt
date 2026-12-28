@@ -174,7 +174,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                 "Tap: ${label.take(18)}"
             )
             LiveAgentOverlayController.updateStep(this, "Tap: ${label.take(18)}")
-            delay(65L)
+            delay(35L)
         }
 
         // Try direct ACTION_CLICK on node or nearest clickable ancestor
@@ -239,7 +239,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                 "Type: ${text.take(14)}"
             )
             LiveAgentOverlayController.updateStep(this, "Typing \"${text.take(22)}\"…")
-            delay(130L)
+            delay(60L)
             performTapGesture(rect.centerX().toFloat(), rect.centerY().toFloat())
         }
 
@@ -407,80 +407,158 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
     }
 
-    // ─── Smooth Scroll / Swipe Gesture (Reels, YouTube, WhatsApp, Home!) ─
+    // ─── Hybrid Scroll / Swipe Engine (Reels, YouTube, WhatsApp, Chrome, Home!) ─
+
+    private fun computeScreenFingerprint(root: AccessibilityNodeInfo?): String {
+        if (root == null) return "none"
+        val sb = StringBuilder(root.packageName?.toString().orEmpty()).append('|')
+        val r = Rect()
+        var samples = 0
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 14 || samples >= 18) return
+            if (!node.isVisibleToUser) return
+            val t = node.text?.toString()?.trim().orEmpty()
+            val d = node.contentDescription?.toString()?.trim().orEmpty()
+            if (t.isNotEmpty() || d.isNotEmpty()) {
+                node.getBoundsInScreen(r)
+                sb.append(t.take(16)).append(d.take(10)).append('@').append(r.top / 20).append(',').append(r.left / 20).append(';')
+                samples++
+            }
+            for (i in 0 until node.childCount) {
+                walk(node.getChild(i), depth + 1)
+                if (samples >= 18) return
+            }
+        }
+        walk(root, 0)
+        return sb.toString()
+    }
 
     suspend fun scrollScreen(direction: String): JSONObject {
-        val root = rootInActiveWindow
-        val pkg = root?.packageName?.toString().orEmpty()
+        val dir = direction.lowercase().trim()
+        val initialRoot = rootInActiveWindow
+        val pkg = initialRoot?.packageName?.toString().orEmpty()
         if (isBlockedPackage(pkg)) {
             return failJson("Blocked on banking/UPI/wallet app for your safety.")
         }
 
-        val dir = direction.lowercase()
+        // Brief settle if our own transparent overlay/trigger activity momentarily grabbed focus
+        var root = initialRoot
+        if (pkg == packageName) {
+            delay(120L)
+            root = rootInActiveWindow
+        }
+        val activePkg = root?.packageName?.toString().orEmpty()
+        if (isBlockedPackage(activePkg)) {
+            return failJson("Blocked on banking/UPI/wallet app for your safety.")
+        }
+
         val m = resources.displayMetrics
         val w = m.widthPixels.toFloat()
         val h = m.heightPixels.toFloat()
+        val isHorizontal = dir == "left" || dir == "right"
+        val isReelsLike = activePkg.contains("instagram", true) ||
+            activePkg.contains("tiktok", true) ||
+            activePkg.contains("musically", true)
 
-        // Safe inner bounds (avoid top status bar, bottom nav bar & Nothing OS side edge-back gestures!)
+        // Safe inner bounds avoiding status bar, gesture nav bar & Nothing OS side edge-back zone!
         val (sx, sy, ex, ey) = when (dir) {
-            "up" -> listOf(w * 0.5f, h * 0.28f, w * 0.5f, h * 0.78f)
-            "left" -> listOf(w * 0.80f, h * 0.50f, w * 0.20f, h * 0.50f)
-            "right" -> listOf(w * 0.20f, h * 0.50f, w * 0.80f, h * 0.50f)
-            else -> listOf(w * 0.5f, h * 0.76f, w * 0.5f, h * 0.24f)
+            "up" -> listOf(w * 0.50f, h * 0.25f, w * 0.50f, h * 0.80f)
+            "left" -> listOf(w * 0.84f, h * 0.50f, w * 0.16f, h * 0.50f)
+            "right" -> listOf(w * 0.16f, h * 0.50f, w * 0.84f, h * 0.50f)
+            else -> listOf(w * 0.50f, h * 0.80f, w * 0.50f, h * 0.22f)
         }
+        val beforeHash = computeScreenFingerprint(root)
+        val durationMs = if (isReelsLike || isHorizontal) 230L else 280L
+
         LiveAgentOverlayController.showSwipeTrail(this, sx, sy, ex, ey, "Scroll $dir")
         LiveAgentOverlayController.updateStep(this, "Scrolling $dir…")
 
-        // Strategy 1: Crisp 210ms fling touch gesture FIRST!
-        // Fixes the infamous Instagram Reels / ViewPager bug where ACTION_SCROLL_FORWARD slid sideways into DMs!
+        // Strategy 1: Crisp touch gesture (prevents Instagram Reels horizontal DM swipe bug!)
+        val gestured = dispatchLinearSwipe(sx, sy, ex, ey, durationMs)
+        if (gestured) {
+            delay(140L)
+            val afterRoot = rootInActiveWindow
+            val afterHash = computeScreenFingerprint(afterRoot)
+            if (afterHash != beforeHash || isReelsLike) {
+                return okJson("Scrolled $dir.")
+            }
+            // Gesture reported onCompleted but screen didn't actually move → try Strategy 2 ACTION_SCROLL!
+            if (tryAccessibilityScroll(afterRoot ?: root, dir, isHorizontal)) {
+                return okJson("Scrolled $dir.")
+            }
+            // Retry once with slightly wider/stronger fling for stubborn WebViews/RecyclerViews
+            val retryOk = dispatchLinearSwipe(sx, sy, ex, ey, 360L)
+            return if (retryOk) okJson("Scrolled $dir.") else failJson("Screen did not scroll $dir.")
+        }
+
+        // Strategy 2: ACTION_SCROLL fallback when gesture was cancelled by system
+        if (tryAccessibilityScroll(root, dir, isHorizontal) && !(isReelsLike && !isHorizontal)) {
+            return okJson("Scrolled $dir.")
+        }
+        return failJson("Scroll gesture failed ($dir). Make sure Screen Control is active.")
+    }
+
+    private suspend fun dispatchLinearSwipe(sx: Float, sy: Float, ex: Float, ey: Float, durationMs: Long): Boolean {
         val path = Path().apply {
             moveTo(sx, sy)
             lineTo(ex, ey)
         }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0L, 210L))
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs.coerceIn(140L, 650L)))
             .build()
-        val gestured = dispatchGestureAwait(gesture)
-        if (gestured) {
-            return okJson("Scrolled $dir.")
-        }
+        return dispatchGestureAwait(gesture)
+    }
 
-        // Strategy 2 (fallback only if gesture cancelled): ACTION_SCROLL on non-Instagram vertical scrollable
-        if ((dir == "down" || dir == "up") && root != null && !pkg.contains("instagram", true)) {
-            val scrollable = findLargestScrollable(root)
-            if (scrollable != null) {
-                val action = if (dir == "down") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-                if (runCatching { scrollable.performAction(action) }.getOrDefault(false)) {
-                    return okJson("Scrolled $dir.")
-                }
-            }
+    private fun tryAccessibilityScroll(root: AccessibilityNodeInfo?, dir: String, horizontal: Boolean): Boolean {
+        if (root == null) return false
+        val pkg = root.packageName?.toString().orEmpty()
+        // Never use ACTION_SCROLL_FORWARD on Instagram vertical Reels (slides sideways into DMs!)
+        if (!horizontal && pkg.contains("instagram", true)) return false
+        val scrollable = findLargestScrollable(root, preferHorizontal = horizontal) ?: return false
+        val action = when (dir) {
+            "up", "right" -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            else -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
         }
-        return failJson("Scroll gesture failed.")
+        return runCatching { scrollable.performAction(action) }.getOrDefault(false)
     }
 
     /** Direct raw swipe gesture (exact fling for swipe up/down/left/right on Home/Reels/apps!). */
     suspend fun swipeGesture(direction: String): JSONObject {
+        val dir = direction.lowercase().trim()
         val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
         if (isBlockedPackage(pkg)) return failJson("Blocked on banking/UPI/wallet app for your safety.")
         val m = resources.displayMetrics
         val w = m.widthPixels.toFloat()
         val h = m.heightPixels.toFloat()
-        val (sx, sy, ex, ey) = when (direction.lowercase()) {
-            "up" -> listOf(w * 0.5f, h * 0.78f, w * 0.5f, h * 0.22f)
-            "down" -> listOf(w * 0.5f, h * 0.24f, w * 0.5f, h * 0.78f)
-            "left" -> listOf(w * 0.80f, h * 0.50f, w * 0.20f, h * 0.50f)
-            "right" -> listOf(w * 0.20f, h * 0.50f, w * 0.80f, h * 0.50f)
-            else -> listOf(w * 0.5f, h * 0.76f, w * 0.5f, h * 0.24f)
+        val (sx, sy, ex, ey) = when (dir) {
+            "up" -> listOf(w * 0.50f, h * 0.80f, w * 0.50f, h * 0.20f)
+            "down" -> listOf(w * 0.50f, h * 0.22f, w * 0.50f, h * 0.80f)
+            "left" -> listOf(w * 0.84f, h * 0.50f, w * 0.16f, h * 0.50f)
+            "right" -> listOf(w * 0.16f, h * 0.50f, w * 0.84f, h * 0.50f)
+            else -> listOf(w * 0.50f, h * 0.78f, w * 0.50f, h * 0.22f)
         }
-        LiveAgentOverlayController.showSwipeTrail(this, sx, sy, ex, ey, "Swipe $direction")
-        val path = Path().apply {
-            moveTo(sx, sy)
-            lineTo(ex, ey)
+        LiveAgentOverlayController.showSwipeTrail(this, sx, sy, ex, ey, "Swipe $dir")
+        val ok = dispatchLinearSwipe(sx, sy, ex, ey, 220L)
+        return if (ok) okJson("Swiped $dir.") else failJson("Swipe failed.")
+    }
+
+    /**
+     * Swipe-handle fallback for Nothing OS / Google Dialer incoming call screens
+     * where Answer/Decline is a draggable handle rather than a clickable button.
+     */
+    suspend fun swipeHandleForCall(answer: Boolean): Boolean {
+        val m = resources.displayMetrics
+        val w = m.widthPixels.toFloat()
+        val h = m.heightPixels.toFloat()
+        val (sx, sy, ex, ey) = if (answer) {
+            // Classic vertical swipe UP from bottom-center handle to accept incoming call
+            listOf(w * 0.50f, h * 0.76f, w * 0.50f, h * 0.36f)
+        } else {
+            // Classic vertical swipe DOWN from call handle to reject incoming call
+            listOf(w * 0.50f, h * 0.70f, w * 0.50f, h * 0.90f)
         }
-        val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0L, 200L))
-            .build()
-        return if (dispatchGestureAwait(gesture)) okJson("Swiped $direction.") else failJson("Swipe failed.")
+        LiveAgentOverlayController.showSwipeTrail(this, sx, sy, ex, ey, if (answer) "Answer swipe" else "Decline swipe")
+        return dispatchLinearSwipe(sx, sy, ex, ey, 340L)
     }
 
     /**
@@ -568,16 +646,23 @@ class VaaniAccessibilityService : AccessibilityService() {
     fun isYouTubeForeground(): Boolean =
         rootInActiveWindow?.packageName?.toString()?.contains("youtube", true) == true
 
-    private fun findLargestScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    private fun findLargestScrollable(root: AccessibilityNodeInfo, preferHorizontal: Boolean = false): AccessibilityNodeInfo? {
         var best: AccessibilityNodeInfo? = null
         var bestArea = 0L
         val r = Rect()
         fun walk(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > 18 || !node.isVisibleToUser) return
+            if (node == null || depth > 20 || !node.isVisibleToUser) return
             if (node.isScrollable) {
+                val cls = node.className?.toString().orEmpty().lowercase()
+                val looksHorizontal = cls.contains("horizontal") || cls.contains("viewpager") || cls.contains("gallery")
+                val scoreMultiplier = when {
+                    preferHorizontal && looksHorizontal -> 3L
+                    !preferHorizontal && !looksHorizontal -> 3L
+                    else -> 1L
+                }
                 node.getBoundsInScreen(r)
-                val area = r.width().toLong() * r.height().toLong()
-                if (area > bestArea && r.height() > 160) {
+                val area = r.width().toLong() * r.height().toLong() * scoreMultiplier
+                if (area > bestArea && r.height() > 100 && r.width() > 100) {
                     best = node
                     bestArea = area
                 }
@@ -620,7 +705,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             "screenshot" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) GLOBAL_ACTION_TAKE_SCREENSHOT else return failJson("Screenshot requires Android 9+.")
             else -> return failJson("Unknown global action '$action'.")
         }
-        val ok = performGlobalAction(code)
+        val ok = performGlobalAction(code) || (action.lowercase() == "notifications" && performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS))
         return if (ok) okJson("Performed $action.") else failJson("Could not perform $action.")
     }
 
