@@ -146,6 +146,7 @@ fun StudioScreen(
     onSelectSarvamVoice: (SarvamVoice) -> Unit = {},
     onDualBrainModeChange: (Boolean) -> Unit = {},
     onWhisperSttChange: (Boolean) -> Unit = {},
+    onLiveCallModeChange: (Boolean) -> Unit = {},
     onSelectVoiceStyle: (VoiceStylePreset) -> Unit = {},
     onVoiceSpeedChange: (Float) -> Unit = {},
     onVoicePitchChange: (Float) -> Unit = {},
@@ -379,6 +380,7 @@ fun StudioScreen(
                             onLanguageChange = onLanguageChange,
                             onContinuousModeChange = onContinuousModeChange,
                             onWhisperSttChange = onWhisperSttChange,
+                            onLiveCallModeChange = onLiveCallModeChange,
                             onWakeWordModeChange = onWakeWordModeChange,
                             onCutePersonalityChange = onCutePersonalityChange,
                             onAutoSpeakChange = onAutoSpeakChange,
@@ -751,6 +753,7 @@ private fun StudioVoiceTab(
     onLanguageChange: (VoiceLanguage) -> Unit,
     onContinuousModeChange: (Boolean) -> Unit,
     onWhisperSttChange: (Boolean) -> Unit,
+    onLiveCallModeChange: (Boolean) -> Unit,
     onWakeWordModeChange: (Boolean) -> Unit,
     onCutePersonalityChange: (Boolean) -> Unit,
     onAutoSpeakChange: (Boolean) -> Unit,
@@ -1015,6 +1018,8 @@ private fun StudioVoiceTab(
                 .fillMaxWidth()
                 .studioCard(cornerRadius = 22.dp, elevation = 8.dp)
         ) {
+            InsetToggleRow("Real-Time Call Mode (Gemini Live)", "Instant barge-in, natural voice & A-to-Z tools (needs Gemini key)", state.liveCallMode, onLiveCallModeChange)
+            StudioInsetDivider()
             InsetToggleRow("Hands-free continuous chat", "Auto-reopens mic after each reply", state.continuousVoiceMode, onContinuousModeChange)
             StudioInsetDivider()
             InsetToggleRow("HD Hindi Mic (Groq Whisper)", "Sharper Hindi/Hinglish STT when Groq key saved", state.whisperSttEnabled, onWhisperSttChange)
@@ -1218,7 +1223,7 @@ private fun StudioAiTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Optimization & Safety", badge = "v13.8", badgeTint = VaaniColors.Sage)
+        StudioSectionHeader("Optimization & Safety", badge = "v14.0", badgeTint = VaaniColors.Sage)
         Column(
             modifier = Modifier
                 .fillMaxWidth()

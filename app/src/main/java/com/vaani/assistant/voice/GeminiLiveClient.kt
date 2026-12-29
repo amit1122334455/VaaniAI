@@ -1,0 +1,523 @@
+package com.vaani.assistant.voice
+
+import android.annotation.SuppressLint
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
+import android.util.Base64
+import com.vaani.assistant.data.model.AiProvider
+import com.vaani.assistant.data.model.PendingConfirmation
+import com.vaani.assistant.data.model.VoiceLanguage
+import com.vaani.assistant.data.storage.ActionTraceStore
+import com.vaani.assistant.data.storage.AppPreferences
+import com.vaani.assistant.data.storage.MemoryStore
+import com.vaani.assistant.tools.PhoneToolExecutor
+import com.vaani.assistant.tools.PrivacyScrubber
+import com.vaani.assistant.tools.ToolRegistry
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
+
+/**
+ * Full-duplex Gemini Live API (`BidiGenerateContent`) real-time voice call client.
+ *   • Streams 16 kHz mono PCM mic input with hardware AcousticEchoCanceler
+ *   • Streams 24 kHz mono PCM native voice output with instant barge-in flush
+ *   • Executes existing Android phone tools (`ToolRegistry` / `PhoneToolExecutor`) mid-call
+ *   • Gracefully notifies caller to fall back to v13.8 STT+LLM+TTS if unavailable
+ */
+class GeminiLiveClient(
+    private val preferences: AppPreferences,
+    private val memoryStore: MemoryStore,
+    private val toolExecutor: PhoneToolExecutor,
+    private val traceStore: ActionTraceStore?
+) {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS) // WebSocket stays open continuously
+        .pingInterval(20, TimeUnit.SECONDS)
+        .build()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var webSocket: WebSocket? = null
+    private var micJob: Job? = null
+    private var audioRecord: AudioRecord? = null
+    private var aec: AcousticEchoCanceler? = null
+    private var ns: NoiseSuppressor? = null
+    private var audioTrack: AudioTrack? = null
+
+    @Volatile
+    private var active = false
+    @Volatile
+    private var setupReady = false
+    @Volatile
+    private var triedFallbackModel = false
+    @Volatile
+    private var currentModel = GeminiLiveProtocol.DEFAULT_LIVE_MODEL
+
+    private val _isConnected = MutableStateFlow(false)
+    val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
+
+    private val _isSpeaking = MutableStateFlow(false)
+    val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
+
+    private val _audioLevel = MutableStateFlow(0f)
+    val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
+
+    private val _userTranscript = MutableStateFlow("")
+    val userTranscript: StateFlow<String> = _userTranscript.asStateFlow()
+
+    private val _assistantTranscript = MutableStateFlow("")
+    val assistantTranscript: StateFlow<String> = _assistantTranscript.asStateFlow()
+
+    var onToolStep: ((String) -> Unit)? = null
+    var onSensitiveConfirmation: ((PendingConfirmation) -> Unit)? = null
+    var onFallbackRequired: ((String) -> Unit)? = null
+    var onCallEnded: ((String?) -> Unit)? = null
+    var onTurnSummary: ((userSaid: String, botSaid: String) -> Unit)? = null
+
+    private val turnUserBuf = StringBuilder()
+    private val turnBotBuf = StringBuilder()
+
+    fun isActive(): Boolean = active
+
+    fun start(): Boolean {
+        val apiKey = preferences.getApiKey(AiProvider.GEMINI)
+        if (apiKey.isBlank()) {
+            onFallbackRequired?.invoke("No Gemini API key")
+            return false
+        }
+        stop(notifyEnd = false)
+        active = true
+        setupReady = false
+        triedFallbackModel = false
+        currentModel = GeminiLiveProtocol.DEFAULT_LIVE_MODEL
+        openSocket(apiKey, currentModel)
+        return true
+    }
+
+    private fun openSocket(apiKey: String, model: String) {
+        val req = Request.Builder()
+            .url(GeminiLiveProtocol.wsUrl(apiKey))
+            .build()
+        webSocket = client.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (!active) {
+                    webSocket.close(1000, "Stopped")
+                    return
+                }
+                val setup = GeminiLiveProtocol.buildSetupMessage(
+                    model = model,
+                    voiceName = preferences.geminiVoice.apiName,
+                    systemPrompt = buildLiveSystemPrompt(),
+                    toolsArray = ToolRegistry.toGeminiToolsArray(),
+                    enableTranscriptions = true
+                )
+                webSocket.send(setup.toString())
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                handleIncoming(text)
+            }
+
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                handleIncoming(bytes.utf8())
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, reason)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                handleDisconnect("Closed ($code): $reason")
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                val hint = response?.let { "HTTP ${it.code}" } ?: (t.message ?: "network error")
+                handleDisconnect(hint)
+            }
+        })
+    }
+
+    private fun handleDisconnect(reason: String) {
+        if (!active) return
+        // If preview model failed before setup completed, try latest alias once
+        if (!setupReady && !triedFallbackModel) {
+            val apiKey = preferences.getApiKey(AiProvider.GEMINI)
+            if (apiKey.isNotBlank()) {
+                triedFallbackModel = true
+                currentModel = GeminiLiveProtocol.FALLBACK_LIVE_MODEL
+                openSocket(apiKey, currentModel)
+                return
+            }
+        }
+        val wasSetup = setupReady
+        stop(notifyEnd = false)
+        if (!wasSetup) {
+            onFallbackRequired?.invoke(reason.take(80))
+        } else {
+            onCallEnded?.invoke(reason.take(80))
+        }
+    }
+
+    private fun handleIncoming(rawJson: String) {
+        if (!active) return
+        val events = GeminiLiveProtocol.parseServerMessage(rawJson)
+        for (ev in events) {
+            when (ev) {
+                LiveServerEvent.SetupComplete -> {
+                    setupReady = true
+                    _isConnected.value = true
+                    initAudioTrack()
+                    startMicStream()
+                }
+                is LiveServerEvent.AudioChunk -> {
+                    playPcm24kChunk(ev.base64Pcm24k)
+                }
+                is LiveServerEvent.InputTranscript -> {
+                    turnUserBuf.append(ev.text)
+                    _userTranscript.value = turnUserBuf.toString().trim()
+                }
+                is LiveServerEvent.OutputTranscript -> {
+                    turnBotBuf.append(ev.text)
+                    _assistantTranscript.value = turnBotBuf.toString().trim()
+                }
+                is LiveServerEvent.TextChunk -> {
+                    turnBotBuf.append(ev.text)
+                    _assistantTranscript.value = turnBotBuf.toString().trim()
+                }
+                LiveServerEvent.Interrupted -> {
+                    flushPlaybackImmediate()
+                }
+                LiveServerEvent.TurnComplete -> {
+                    val u = turnUserBuf.toString().trim()
+                    val b = turnBotBuf.toString().trim()
+                    turnUserBuf.setLength(0)
+                    turnBotBuf.setLength(0)
+                    if (u.isNotEmpty() || b.isNotEmpty()) {
+                        onTurnSummary?.invoke(u, b)
+                    }
+                    _isSpeaking.value = false
+                    _audioLevel.value = 0f
+                }
+                is LiveServerEvent.ToolCall -> {
+                    executeToolCalls(ev.calls)
+                }
+                is LiveServerEvent.ServerError -> {
+                    traceStore?.record(
+                        providerLabel = "Gemini Live",
+                        toolName = "api_error",
+                        argsJson = JSONObject().put("model", currentModel).toString(),
+                        latencyMs = 0L,
+                        success = false,
+                        detail = ev.message.take(160)
+                    )
+                    handleDisconnect(ev.message)
+                }
+                LiveServerEvent.Unknown -> Unit
+            }
+        }
+    }
+
+    private fun executeToolCalls(calls: List<LiveFunctionCall>) {
+        scope.launch {
+            for (call in calls) {
+                if (!active) break
+                val spec = ToolRegistry.find(call.name)
+                if (spec?.requiresConfirmation == true && preferences.confirmSensitiveActions) {
+                    val pending = PendingConfirmation(
+                        title = "${spec.name.replace('_', ' ')}",
+                        description = call.args.optString("message")
+                            .ifBlank { call.args.optString("phone_number") }
+                            .ifBlank { call.name },
+                        toolName = call.name,
+                        argumentsJson = call.args.toString()
+                    )
+                    onSensitiveConfirmation?.invoke(pending)
+                    val resp = JSONObject()
+                        .put("ok", false)
+                        .put("needs_confirmation", true)
+                        .put("message", "Ask the user briefly in Hindi to tap Confirm on screen before completing this sensitive action.")
+                    webSocket?.send(
+                        GeminiLiveProtocol.buildToolResponseMessage(call.id, call.name, resp).toString()
+                    )
+                    continue
+                }
+                onToolStep?.invoke(describeLiveStep(call.name, call.args))
+                val t0 = System.nanoTime()
+                val result = runCatching { toolExecutor.executeSuspend(call.name, call.args) }
+                    .getOrElse { e ->
+                        val err = JSONObject().put("ok", false).put("error", e.message ?: "tool failed")
+                        webSocket?.send(
+                            GeminiLiveProtocol.buildToolResponseMessage(call.id, call.name, err).toString()
+                        )
+                        continue
+                    }
+                val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+                traceStore?.record(
+                    providerLabel = "Gemini Live",
+                    toolName = call.name,
+                    argsJson = call.args.toString().take(160),
+                    latencyMs = elapsedMs,
+                    success = result.ok,
+                    detail = result.message.take(160)
+                )
+                val safePayload = if (preferences.privacyShieldEnabled) {
+                    runCatching { JSONObject(PrivacyScrubber.scrub(result.payload.toString())) }
+                        .getOrDefault(result.payload)
+                } else {
+                    result.payload
+                }
+                webSocket?.send(
+                    GeminiLiveProtocol.buildToolResponseMessage(call.id, call.name, safePayload).toString()
+                )
+                result.visionImageBase64?.let { b64 ->
+                    val imgMsg = GeminiLiveProtocol.buildImageTurnMessage(
+                        b64,
+                        "Here is the live screenshot from look_at_screen. Coordinates are percent (0-100) from top-left."
+                    )
+                    webSocket?.send(imgMsg.toString())
+                }
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startMicStream() {
+        micJob?.cancel()
+        micJob = scope.launch {
+            val sr = GeminiLiveProtocol.INPUT_SAMPLE_RATE
+            val minBuf = AudioRecord.getMinBufferSize(
+                sr,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            ).coerceAtLeast(3200)
+
+            val rec = runCatching {
+                AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                    sr,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minBuf * 2
+                )
+            }.getOrNull()
+            if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
+                runCatching { rec?.release() }
+                onFallbackRequired?.invoke("Mic init failed")
+                stop(notifyEnd = false)
+                return@launch
+            }
+            audioRecord = rec
+            runCatching {
+                if (AcousticEchoCanceler.isAvailable()) {
+                    aec = AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
+                }
+                if (NoiseSuppressor.isAvailable()) {
+                    ns = NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
+                }
+            }
+
+            val shortBuf = ShortArray(1600) // ~100ms chunks at 16kHz
+            val byteBuf = ByteArray(shortBuf.size * 2)
+            try {
+                rec.startRecording()
+                while (isActive && active) {
+                    val read = rec.read(shortBuf, 0, shortBuf.size)
+                    if (read > 0) {
+                        if (!_isSpeaking.value) {
+                            _audioLevel.value = GeminiLiveProtocol.pcmRmsNormalized(shortBuf, read)
+                        }
+                        ByteBuffer.wrap(byteBuf, 0, read * 2)
+                            .order(ByteOrder.LITTLE_ENDIAN)
+                            .asShortBuffer()
+                            .put(shortBuf, 0, read)
+                        val b64 = Base64.encodeToString(byteBuf, 0, read * 2, Base64.NO_WRAP)
+                        webSocket?.send(GeminiLiveProtocol.buildAudioChunkMessage(b64).toString())
+                    }
+                }
+            } catch (_: Exception) {
+                // Socket or mic closed
+            } finally {
+                releaseMic()
+            }
+        }
+    }
+
+    private fun initAudioTrack() {
+        releaseTrack()
+        val sr = GeminiLiveProtocol.OUTPUT_SAMPLE_RATE
+        val minBuf = AudioTrack.getMinBufferSize(
+            sr,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(4800)
+        audioTrack = runCatching {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(sr)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .build()
+                )
+                .setBufferSizeInBytes(minBuf * 2)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build().apply { play() }
+        }.getOrNull()
+    }
+
+    private fun playPcm24kChunk(base64Pcm: String) {
+        val pcm = runCatching { Base64.decode(base64Pcm, Base64.DEFAULT) }.getOrNull() ?: return
+        if (pcm.isEmpty()) return
+        val track = audioTrack ?: run {
+            initAudioTrack()
+            audioTrack
+        } ?: return
+        _isSpeaking.value = true
+        _audioLevel.value = GeminiLiveProtocol.pcm16LeBytesRmsNormalized(pcm)
+        runCatching {
+            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
+            track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
+        }
+    }
+
+    private fun flushPlaybackImmediate() {
+        _isSpeaking.value = false
+        _audioLevel.value = 0f
+        runCatching {
+            audioTrack?.pause()
+            audioTrack?.flush()
+            audioTrack?.play()
+        }
+    }
+
+    private fun releaseMic() {
+        runCatching { aec?.release() }; aec = null
+        runCatching { ns?.release() }; ns = null
+        runCatching {
+            audioRecord?.stop()
+            audioRecord?.release()
+        }
+        audioRecord = null
+    }
+
+    private fun releaseTrack() {
+        runCatching {
+            audioTrack?.pause()
+            audioTrack?.flush()
+            audioTrack?.stop()
+            audioTrack?.release()
+        }
+        audioTrack = null
+    }
+
+    fun sendTextContext(text: String) {
+        if (!active || !setupReady || text.isBlank()) return
+        val msg = JSONObject().put(
+            "clientContent",
+            JSONObject()
+                .put(
+                    "turns",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("role", "user")
+                            .put("parts", JSONArray().put(JSONObject().put("text", text)))
+                    )
+                )
+                .put("turnComplete", true)
+        )
+        webSocket?.send(msg.toString())
+    }
+
+    fun stop(notifyEnd: Boolean = true) {
+        val wasActive = active
+        active = false
+        setupReady = false
+        _isConnected.value = false
+        _isSpeaking.value = false
+        _audioLevel.value = 0f
+        _userTranscript.value = ""
+        _assistantTranscript.value = ""
+        turnUserBuf.setLength(0)
+        turnBotBuf.setLength(0)
+        micJob?.cancel()
+        micJob = null
+        releaseMic()
+        releaseTrack()
+        runCatching { webSocket?.close(1000, "User stopped") }
+        webSocket = null
+        if (wasActive && notifyEnd) {
+            onCallEnded?.invoke(null)
+        }
+    }
+
+    fun release() {
+        stop(notifyEnd = false)
+        scope.cancel()
+    }
+
+    private fun buildLiveSystemPrompt(): String {
+        val assistantName = preferences.assistantName
+        val userName = preferences.userName
+        val lang = when (preferences.voiceLanguage) {
+            VoiceLanguage.HINDI -> "Always speak naturally in warm, everyday Hindi (with natural English words for app names like YouTube, WhatsApp, Settings)."
+            VoiceLanguage.HINGLISH -> "Speak naturally in concise, friendly Hinglish matching the user's tone."
+            VoiceLanguage.ENGLISH_IN -> "Speak in clear, friendly Indian English unless the user speaks Hindi."
+            VoiceLanguage.ENGLISH_US -> "Speak in clear, natural conversational English."
+        }
+        val facts = memoryStore.loadFacts().take(10)
+        val memory = if (facts.isNotEmpty()) {
+            "\nUser memories:\n" + facts.joinToString("\n") { "- ${it.fact}" }
+        } else ""
+        return """
+You are $assistantName, a warm, super responsive, real-time voice phone assistant${if (userName.isNotBlank()) " for $userName" else ""}.
+Behave like a caring, sharp real human on a live phone call:
+- Keep spoken replies concise, natural, and immediate (1-2 short sentences unless asked for detail).
+- $lang
+- Execute every requested phone task A-to-Z using your tools (open apps, read screen, tap, scroll, type, set alarm/timer, flashlight, volume, brightness, notifications, notes, reminders, look_at_screen). Chain multiple tool calls if needed until the task is complete!
+- Never interact with banking/UPI/wallet apps or passwords.
+- If a tool returns needs_confirmation=true, politely ask the user to tap Confirm on screen.
+- When user says stop/ruko/band karo/bye, acknowledge briefly and stop scrolling if active.$memory
+        """.trimIndent()
+    }
+
+    private fun describeLiveStep(name: String, args: JSONObject): String = when (name) {
+        "open_app" -> "Opening ${args.optString("app_name")}…"
+        "read_screen" -> "Reading screen…"
+        "look_at_screen" -> "Looking at screen…"
+        "tap_element" -> "Tapping ${args.optString("target_text").take(18)}…"
+        "scroll_screen" -> "Scrolling ${args.optString("direction", "down")}…"
+        "type_text" -> "Typing…"
+        "set_flashlight" -> "Flashlight…"
+        "set_volume" -> "Volume…"
+        "global_action" -> args.optString("action")
+        else -> name.replace('_', ' ')
+    }
+}

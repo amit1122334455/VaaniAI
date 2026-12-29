@@ -47,6 +47,7 @@ import com.vaani.assistant.data.model.ChatMessage
 import com.vaani.assistant.data.model.MessageRole
 import com.vaani.assistant.data.model.PendingConfirmation
 import com.vaani.assistant.ui.MainActivity
+import com.vaani.assistant.voice.GeminiLiveClient
 import com.vaani.assistant.voice.VoiceManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +83,7 @@ class FloatingBubbleService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var activeTaskJob: Job? = null
     private var voiceManager: VoiceManager? = null
+    private var geminiLiveClient: GeminiLiveClient? = null
     private var orchestrator: AgentOrchestrator? = null
 
     private var liveLoopActive = false
@@ -237,11 +239,134 @@ class FloatingBubbleService : Service() {
             }
         }
 
+        geminiLiveClient = GeminiLiveClient(
+            app.preferences,
+            app.memoryStore,
+            app.toolExecutor,
+            app.actionTraceStore
+        ).also { gl ->
+            gl.onToolStep = { step ->
+                uiHandler.post {
+                    if (!gl.isActive()) return@post
+                    setOrbState(OrbState.ACTING)
+                    LiveAgentOverlayController.showHud(
+                        context = this@FloatingBubbleService,
+                        mode = HudMode.ACTING,
+                        title = step,
+                        subtitle = step,
+                        onStop = { stopLiveSession(silent = true) }
+                    )
+                }
+            }
+            gl.onSensitiveConfirmation = { pending ->
+                uiHandler.post {
+                    pendingConfirm = pending
+                    setOrbState(OrbState.THINKING)
+                    LiveAgentOverlayController.showHud(
+                        context = this@FloatingBubbleService,
+                        mode = HudMode.CONFIRM,
+                        title = pending.title,
+                        onConfirm = { confirmPendingLive(pending) },
+                        onCancel = { cancelPendingLive() }
+                    )
+                }
+            }
+            gl.onTurnSummary = { userSaid, botSaid ->
+                scope.launch(Dispatchers.IO) {
+                    val hist = app.chatStore.loadMessages()
+                    val added = mutableListOf<ChatMessage>()
+                    if (userSaid.isNotBlank()) added.add(ChatMessage(role = MessageRole.USER, text = userSaid))
+                    if (botSaid.isNotBlank()) added.add(ChatMessage(role = MessageRole.ASSISTANT, text = botSaid))
+                    if (added.isNotEmpty()) app.chatStore.saveMessages(hist + added)
+                }
+            }
+            gl.onFallbackRequired = { reason ->
+                uiHandler.post {
+                    if (!liveLoopActive) return@post
+                    LiveAgentOverlayController.showHud(
+                        context = this@FloatingBubbleService,
+                        mode = HudMode.LISTENING,
+                        title = "Classic Voice Mode",
+                        subtitle = reason.take(40),
+                        onStop = { stopLiveSession(silent = true) }
+                    )
+                    startClassicListening()
+                }
+            }
+            gl.onCallEnded = { reason ->
+                uiHandler.post {
+                    if (liveLoopActive) {
+                        stopLiveSession(silent = reason == null, message = reason)
+                    }
+                }
+            }
+        }
+
+        // Mirror live transcripts & audio levels from Gemini Live Call Mode into Orb + Dynamic Island pill
+        scope.launch {
+            geminiLiveClient?.isConnected?.collect { connected ->
+                if (connected && geminiLiveClient?.isActive() == true) {
+                    setOrbState(OrbState.LISTENING)
+                    LiveAgentOverlayController.setGlowActive(this@FloatingBubbleService, true)
+                    LiveAgentOverlayController.showHud(
+                        context = this@FloatingBubbleService,
+                        mode = HudMode.LISTENING,
+                        title = "Live Call • Sun rahi hoon",
+                        onStop = { stopLiveSession(silent = true) }
+                    )
+                }
+            }
+        }
+        scope.launch {
+            geminiLiveClient?.isSpeaking?.collect { speaking ->
+                if (geminiLiveClient?.isActive() == true) {
+                    setOrbState(if (speaking) OrbState.SPEAKING else OrbState.LISTENING)
+                }
+            }
+        }
+        scope.launch {
+            geminiLiveClient?.audioLevel?.collect { lvl ->
+                if (geminiLiveClient?.isActive() == true) {
+                    bubbleView?.setAudioLevel(lvl)
+                }
+            }
+        }
+        scope.launch {
+            geminiLiveClient?.userTranscript?.collect { partial ->
+                if (geminiLiveClient?.isActive() == true && partial.isNotBlank() && geminiLiveClient?.isSpeaking?.value != true) {
+                    LiveAgentOverlayController.showHud(
+                        context = this@FloatingBubbleService,
+                        mode = HudMode.LISTENING,
+                        title = "Live Call",
+                        subtitle = partial.take(64),
+                        onStop = { stopLiveSession(silent = true) }
+                    )
+                }
+            }
+        }
+        scope.launch {
+            geminiLiveClient?.assistantTranscript?.collect { partial ->
+                if (geminiLiveClient?.isActive() == true && partial.isNotBlank()) {
+                    LiveAgentOverlayController.showHud(
+                        context = this@FloatingBubbleService,
+                        mode = HudMode.SPEAKING,
+                        title = partial.take(64),
+                        subtitle = partial.take(96),
+                        onStop = { stopLiveSession(silent = true) }
+                    )
+                }
+            }
+        }
+
         // Self-healing Mic Watchdog: if live mode is ON and mic somehow stalled after switching apps, auto-revive!
         scope.launch {
             var deadTicks = 0
             while (true) {
                 delay(1200L)
+                if (geminiLiveClient?.isActive() == true) {
+                    deadTicks = 0
+                    continue
+                }
                 val vm = voiceManager ?: continue
                 val shouldBeListening = liveLoopActive && !wakeStandby &&
                     pendingConfirm == null &&
@@ -335,8 +460,28 @@ class FloatingBubbleService : Service() {
         wakeStandby = false
         silenceMisses = 0
         awaitingAutoListen = false
-        setOrbState(OrbState.LISTENING)
         resetIdleAutoOff()
+
+        val hasGeminiKey = app.preferences.getApiKey(com.vaani.assistant.data.model.AiProvider.GEMINI).isNotBlank()
+        if (app.preferences.liveCallMode && hasGeminiKey && geminiLiveClient != null) {
+            voiceManager?.stopListening()
+            voiceManager?.stopSpeaking()
+            setOrbState(OrbState.THINKING)
+            LiveAgentOverlayController.setGlowActive(this, true)
+            LiveAgentOverlayController.showHud(
+                context = this,
+                mode = HudMode.THINKING,
+                title = "Connecting Live Call…",
+                onStop = { stopLiveSession(silent = true) }
+            )
+            if (geminiLiveClient?.start() == true) return
+        }
+        startClassicListening()
+    }
+
+    private fun startClassicListening() {
+        val app = application as VaaniApp
+        setOrbState(OrbState.LISTENING)
         LiveAgentOverlayController.setGlowActive(this, true)
         LiveAgentOverlayController.showHud(
             context = this,
@@ -580,8 +725,15 @@ class FloatingBubbleService : Service() {
                 subtitle = if (res.ok) "" else res.message,
                 autoHideMs = 1800L
             )
-            LiveAgentOverlayController.setGlowActive(this@FloatingBubbleService, false)
-            setOrbState(OrbState.IDLE)
+            if (geminiLiveClient?.isActive() == true) {
+                geminiLiveClient?.sendTextContext(
+                    "User tapped Confirm. Tool '${pending.toolName}' result: ok=${res.ok}, message=${res.message}. Tell the user briefly."
+                )
+                setOrbState(OrbState.LISTENING)
+            } else {
+                LiveAgentOverlayController.setGlowActive(this@FloatingBubbleService, false)
+                setOrbState(OrbState.IDLE)
+            }
         }
     }
 
@@ -593,8 +745,13 @@ class FloatingBubbleService : Service() {
             title = "Cancelled",
             autoHideMs = 1200L
         )
-        LiveAgentOverlayController.setGlowActive(this, false)
-        setOrbState(OrbState.IDLE)
+        if (geminiLiveClient?.isActive() == true) {
+            geminiLiveClient?.sendTextContext("User cancelled that action. Acknowledge briefly.")
+            setOrbState(OrbState.LISTENING)
+        } else {
+            LiveAgentOverlayController.setGlowActive(this, false)
+            setOrbState(OrbState.IDLE)
+        }
     }
 
     private fun stopLiveSession(silent: Boolean, message: String? = null) {
@@ -605,6 +762,7 @@ class FloatingBubbleService : Service() {
         activeTaskJob?.cancel()
         activeTaskJob = null
         com.vaani.assistant.accessibility.VaaniAccessibilityService.instance?.stopAutoScroll()
+        geminiLiveClient?.stop(notifyEnd = false)
         voiceManager?.stopListening()
         voiceManager?.stopSpeaking()
         bubbleView?.setAudioLevel(0f)
@@ -787,6 +945,8 @@ class FloatingBubbleService : Service() {
         runCatching { unregisterReceiver(screenOffReceiver) }
         stopLiveSession(silent = true)
         LiveAgentOverlayController.hideAll(this)
+        geminiLiveClient?.release()
+        geminiLiveClient = null
         voiceManager?.release()
         scope.cancel()
         bubbleView?.let { v ->

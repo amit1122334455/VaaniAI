@@ -410,6 +410,7 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         onSelectSarvamVoice = vm::selectSarvamVoice,
                         onDualBrainModeChange = vm::setDualBrainMode,
                         onWhisperSttChange = vm::setWhisperSttEnabled,
+                        onLiveCallModeChange = vm::setLiveCallMode,
                         onSelectVoiceStyle = vm::selectVoiceStylePreset,
                         onVoiceSpeedChange = vm::setVoiceSpeed,
                         onVoicePitchChange = vm::setVoicePitch,

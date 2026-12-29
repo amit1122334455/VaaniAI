@@ -80,6 +80,7 @@ data class SettingsUiState(
     val continuousVoiceMode: Boolean = true,
     val dualBrainMode: Boolean = true,
     val whisperSttEnabled: Boolean = true,
+    val liveCallMode: Boolean = true,
     val voiceStylePreset: VoiceStylePreset = VoiceStylePreset.MINI_CUTE,
     val voiceSpeed: Float = 1.02f,
     val voicePitch: Float = 1.08f,
@@ -800,6 +801,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _settings.value = readSettings()
     }
 
+    fun setLiveCallMode(enabled: Boolean) {
+        prefs.liveCallMode = enabled
+        _settings.value = readSettings()
+    }
+
     fun selectVoiceStylePreset(style: VoiceStylePreset) {
         prefs.voiceStylePreset = style
         prefs.voiceSpeed = style.paceMult
@@ -904,6 +910,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             continuousVoiceMode = prefs.continuousVoiceMode,
             dualBrainMode = prefs.dualBrainMode,
             whisperSttEnabled = prefs.whisperSttEnabled,
+            liveCallMode = prefs.liveCallMode,
             voiceStylePreset = prefs.voiceStylePreset,
             voiceSpeed = prefs.voiceSpeed,
             voicePitch = prefs.voicePitch,

@@ -175,6 +175,10 @@ class AppPreferences(private val context: Context) {
         get() = prefs.getBoolean(KEY_WHISPER_STT, true)
         set(value) = prefs.edit().putBoolean(KEY_WHISPER_STT, value).apply()
 
+    var liveCallMode: Boolean
+        get() = prefs.getBoolean(KEY_LIVE_CALL_MODE, true)
+        set(value) = prefs.edit().putBoolean(KEY_LIVE_CALL_MODE, value).apply()
+
     var voiceStylePreset: VoiceStylePreset
         get() {
             val raw = prefs.getString(KEY_VOICE_STYLE, VoiceStylePreset.MINI_CUTE.name)
@@ -441,6 +445,7 @@ class AppPreferences(private val context: Context) {
         private const val KEY_MIGRATED_V13_MINI_VOICE = "voice_v13_mini_migrated"
         private const val KEY_DUAL_BRAIN = "ai_dual_brain_mode"
         private const val KEY_WHISPER_STT = "voice_whisper_stt_enabled"
+        private const val KEY_LIVE_CALL_MODE = "voice_gemini_live_call_mode"
         private const val KEY_VOICE_STYLE = "voice_style_preset"
         private const val KEY_VOICE_SPEED = "voice_speed_mult"
         private const val KEY_VOICE_PITCH = "voice_pitch_mult"
