@@ -90,7 +90,7 @@ fun CommandsScreen(
             Spacer(Modifier.height(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QuickTile("Brief", "No Key", Icons.Rounded.WbSunny, VaaniColors.Ochre, Modifier.weight(1f)) {
+                    QuickTile("Brief", "No Key", Icons.Rounded.WbSunny, VaaniColors.Bone, Modifier.weight(1f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("morning_brief")
                     }
@@ -98,13 +98,13 @@ fun CommandsScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("torch_on")
                     }
-                    QuickTile("Status", "Battery", Icons.Rounded.BatteryChargingFull, VaaniColors.Sage, Modifier.weight(1f)) {
+                    QuickTile("Status", "Battery", Icons.Rounded.BatteryChargingFull, VaaniColors.Bone, Modifier.weight(1f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("status")
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QuickTile("Mute", "Silent", Icons.Rounded.VolumeOff, VaaniColors.Cobalt, Modifier.weight(1f)) {
+                    QuickTile("Mute", "Silent", Icons.Rounded.VolumeOff, VaaniColors.Bone, Modifier.weight(1f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("mute")
                     }
@@ -112,7 +112,7 @@ fun CommandsScreen(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("alarm_730")
                     }
-                    QuickTile("Capture", "Screen", Icons.Rounded.Screenshot, VaaniColors.Taupe, Modifier.weight(1f)) {
+                    QuickTile("Capture", "Screen", Icons.Rounded.Screenshot, VaaniColors.Bone, Modifier.weight(1f)) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onQuickAction("screenshot")
                     }
@@ -130,7 +130,7 @@ fun CommandsScreen(
                         title = "Morning",
                         subtitle = "Battery, notes & warm hi",
                         icon = Icons.Rounded.WbSunny,
-                        accent = VaaniColors.Ochre,
+                        accent = VaaniColors.Bone,
                         modifier = Modifier.weight(1f)
                     ) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -140,7 +140,7 @@ fun CommandsScreen(
                         title = "Focus",
                         subtitle = "Mute & 25-min timer",
                         icon = Icons.Rounded.CenterFocusStrong,
-                        accent = VaaniColors.Sage,
+                        accent = VaaniColors.Bone,
                         modifier = Modifier.weight(1f)
                     ) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -152,7 +152,7 @@ fun CommandsScreen(
                         title = "Night",
                         subtitle = "Silent, torch off & rest",
                         icon = Icons.Rounded.Bedtime,
-                        accent = VaaniColors.Cobalt,
+                        accent = VaaniColors.Bone,
                         modifier = Modifier.weight(1f)
                     ) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -174,7 +174,7 @@ fun CommandsScreen(
 
         // ─── Social Macros Card ─────────────────────────────────────────
         item {
-            StudioSectionHeader("WhatsApp & Instagram", badge = "PHASE 2", badgeTint = VaaniColors.Cobalt)
+            StudioSectionHeader("WhatsApp & Instagram", badge = "LIVE", badgeTint = VaaniColors.DustyRed)
             Spacer(Modifier.height(10.dp))
             PromptStudioCard(
                 prompts = listOf(

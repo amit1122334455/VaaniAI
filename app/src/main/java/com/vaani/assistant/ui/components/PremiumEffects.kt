@@ -101,15 +101,8 @@ fun Modifier.studioCard(
     val shape = RoundedCornerShape(cornerRadius)
     val bg = surfaceColor ?: VaaniColors.Surface
     val border = borderColor ?: VaaniColors.BorderSubtle
-    val shadowAmt = if (VaaniColors.IsLight) elevation * 0.65f else elevation * 0.25f
+    // GPU-free matte Atelier elevation (no per-card shadow pass = silky smooth 120fps scrolling!)
     this
-        .shadow(
-            elevation = shadowAmt,
-            shape = shape,
-            ambientColor = VaaniColors.CardShadow,
-            spotColor = VaaniColors.CardShadow,
-            clip = false
-        )
         .clip(shape)
         .background(bg)
         .border(0.8.dp, border, shape)
@@ -152,15 +145,9 @@ fun StudioSegmentedBar(
                 .offset(x = indicatorOffset)
                 .width(segmentWidth)
                 .fillMaxHeight()
-                .shadow(
-                    elevation = if (VaaniColors.IsLight) 5.dp else 2.dp,
-                    shape = RoundedCornerShape(10.dp),
-                    ambientColor = VaaniColors.CardShadow,
-                    spotColor = VaaniColors.CardShadow
-                )
                 .clip(RoundedCornerShape(10.dp))
                 .background(VaaniColors.Surface)
-                .border(0.75.dp, VaaniColors.BorderSubtle, RoundedCornerShape(10.dp))
+                .border(0.8.dp, VaaniColors.BorderSubtle, RoundedCornerShape(10.dp))
         )
 
         Row(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {

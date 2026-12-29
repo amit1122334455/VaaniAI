@@ -201,6 +201,7 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
     val settings by vm.settings.collectAsState()
 
     var currentTab by remember { mutableStateOf(AppTab.COMPANION) }
+    var showGreeting by remember { mutableStateOf(true) }
     var memoryInitialTab by remember { mutableIntStateOf(0) }
     var memoryTabTrigger by remember { mutableIntStateOf(0) }
     var permRefreshKey by remember { mutableIntStateOf(0) }
@@ -464,6 +465,14 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                 )
             }
         }
+
+        // Opening time-aware greeting + waving hello animation (once per launch, tap to skip)
+        com.vaani.assistant.ui.screens.GreetingSplashOverlay(
+            visible = showGreeting,
+            assistantName = settings.assistantName,
+            userName = settings.userName,
+            onDismiss = { showGreeting = false }
+        )
     }
 }
 
@@ -481,12 +490,6 @@ private fun VaaniFloatingDock(
         modifier = Modifier
             .fillMaxWidth()
             .height(58.dp)
-            .shadow(
-                elevation = if (VaaniColors.IsLight) 10.dp else 6.dp,
-                shape = dockShape,
-                ambientColor = VaaniColors.CardShadow,
-                spotColor = VaaniColors.CardShadow
-            )
             .clip(dockShape)
             .background(VaaniColors.GlassDock)
             .border(0.8.dp, VaaniColors.BorderSubtle, dockShape)

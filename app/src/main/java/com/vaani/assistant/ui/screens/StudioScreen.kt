@@ -165,7 +165,7 @@ fun StudioScreen(
     onOpenTraces: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var studioTab by remember { mutableIntStateOf(0) } // 0=Look, 1=Voice, 2=AI, 3=Access
+    var studioTab by remember { mutableIntStateOf(0) } // 0=Look, 1=Voice, 2=AI, 3=Access, 4=Info
     var showKey by remember { mutableStateOf(false) }
     var showElevenKey by remember { mutableStateOf(false) }
     var showSarvamKey by remember { mutableStateOf(false) }
@@ -355,7 +355,7 @@ fun StudioScreen(
         // ─── Studio Segmented Sub-Tab Bar ───────────────────────────────
         item {
             StudioSegmentedBar(
-                items = listOf("Look", "Voice", "AI", "Access"),
+                items = listOf("Look", "Voice", "AI", "Access", "Info"),
                 selectedIndex = studioTab,
                 onSelect = { studioTab = it },
                 height = 44.dp
@@ -442,7 +442,7 @@ fun StudioScreen(
                             onSelectReplyLength = onSelectReplyLength,
                             onBubbleIdleAutoOffChange = onBubbleIdleAutoOffChange
                         )
-                        else -> StudioAccessTab(
+                        3 -> StudioAccessTab(
                             permReadyCount = permReadyCount,
                             accessOk = accessOk,
                             notifListenerOk = notifListenerOk,
@@ -455,6 +455,10 @@ fun StudioScreen(
                             overlayOk = overlayOk,
                             brightnessOk = brightnessOk,
                             onRequestRuntimePermissions = onRequestRuntimePermissions
+                        )
+                        else -> StudioInfoTab(
+                            assistantName = state.assistantName,
+                            onOpenTraces = onOpenTraces
                         )
                     }
                 }
@@ -1246,7 +1250,7 @@ private fun StudioAiTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Optimization & Safety", badge = "v16.0", badgeTint = VaaniColors.Sage)
+        StudioSectionHeader("Optimization & Safety", badge = "v17.0", badgeTint = VaaniColors.Sage)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1716,3 +1720,123 @@ private fun studioTextFieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedLabelColor = VaaniColors.Muted,
     cursorColor = VaaniColors.DustyRed
 )
+
+@Composable
+private fun StudioInfoTab(
+    assistantName: String,
+    onOpenTraces: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Brand Identity Hero
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .studioCard(cornerRadius = 24.dp)
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            com.vaani.assistant.ui.components.StudioBrandMark(size = 56.dp, accent = VaaniColors.DustyRed)
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "$assistantName AI",
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = VaaniColors.Bone
+            )
+            Spacer(Modifier.height(4.dp))
+            StudioBadge(text = "v17.0.0 • FINAL STUDIO", tint = VaaniColors.DustyRed)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "Made with ♥ by Ammucreation",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = VaaniColors.Bone
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Designed for fast, natural Hindi & English voice calls with A-to-Z Android phone control.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VaaniColors.Muted,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+
+        // How It Was Built
+        StudioSectionHeader("How It Was Built")
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .studioCard(cornerRadius = 22.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            InfoRow("Creator", "Ammucreation")
+            StudioInsetDivider()
+            InfoRow("UI & Engine", "Kotlin • Jetpack Compose • Atelier Studio")
+            StudioInsetDivider()
+            InfoRow("Real-Time Call", "Gemini Live WebSocket (16kHz / 24kHz PCM)")
+            StudioInsetDivider()
+            InfoRow("Voice & STT", "Gemini Native • Sarvam • Groq Whisper")
+            StudioInsetDivider()
+            InfoRow("Multi-AI Pool", "Gemini • Groq • OpenRouter • DeepSeek • Cerebras")
+            StudioInsetDivider()
+            InfoRow("Phone Control", "Android Accessibility + optional Shizuku")
+            StudioInsetDivider()
+            InfoRow("Build", "v17.0.0 (code 43) • Min Android 8.0")
+        }
+
+        // Privacy & Safety Guarantee
+        StudioSectionHeader("Privacy & Safety")
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .studioCard(cornerRadius = 22.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "Your API keys stay strictly on your device. Banking, UPI, wallets, and password fields are automatically blocked from screen reading and automation.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = VaaniColors.Muted
+            )
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(VaaniColors.SurfaceElevated)
+                    .border(0.8.dp, VaaniColors.BorderSubtle, RoundedCornerShape(12.dp))
+                    .springClickable(onClick = onOpenTraces)
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Open Diagnostics & Traces →",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = VaaniColors.Bone
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = VaaniColors.Muted
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = VaaniColors.Bone,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}

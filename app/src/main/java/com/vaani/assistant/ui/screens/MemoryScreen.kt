@@ -104,13 +104,13 @@ fun MemoryScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        // ─── Bento Metric Summary Row ───────────────────────────────────
+        // ─── Studio Monochrome Metric Row ──────────────────────────────
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricTile(
                 count = notes.count { !it.isDone },
                 label = "Notes",
                 icon = Icons.Rounded.Description,
-                tint = VaaniColors.Cobalt,
+                tint = VaaniColors.Bone,
                 modifier = Modifier.weight(1f)
             ) { tabIndex = 0 }
             MetricTile(
