@@ -1,13 +1,16 @@
 package com.vaani.assistant.voice
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
+import android.os.Build
 import android.util.Base64
 import com.vaani.assistant.data.model.AiProvider
 import com.vaani.assistant.data.model.PendingConfirmation
@@ -40,6 +43,7 @@ import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Full-duplex Gemini Live API (`BidiGenerateContent`) real-time voice call client.
@@ -52,7 +56,8 @@ class GeminiLiveClient(
     private val preferences: AppPreferences,
     private val memoryStore: MemoryStore,
     private val toolExecutor: PhoneToolExecutor,
-    private val traceStore: ActionTraceStore?
+    private val traceStore: ActionTraceStore?,
+    private val context: Context? = null
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -70,6 +75,12 @@ class GeminiLiveClient(
     private var ns: NoiseSuppressor? = null
     private var audioTrack: AudioTrack? = null
 
+    private val audioManager: AudioManager? =
+        context?.applicationContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var previousAudioMode: Int? = null
+    private val pendingPlaybackChunks = AtomicInteger(0)
+    @Volatile
+    private var turnCompletePending = false
     @Volatile
     private var active = false
     @Volatile
@@ -78,6 +89,8 @@ class GeminiLiveClient(
     private var triedFallbackModel = false
     @Volatile
     private var triedNoThinking = false
+    @Volatile
+    private var triedNoFastVad = false
     @Volatile
     private var currentModel = GeminiLiveProtocol.DEFAULT_LIVE_MODEL
 
@@ -118,12 +131,31 @@ class GeminiLiveClient(
         setupReady = false
         triedFallbackModel = false
         triedNoThinking = false
+        triedNoFastVad = false
+        turnCompletePending = false
+        pendingPlaybackChunks.set(0)
         currentModel = GeminiLiveProtocol.DEFAULT_LIVE_MODEL
-        openSocket(apiKey, currentModel, disableThinking = true)
+        openSocket(apiKey, currentModel, disableThinking = true, enableFastVad = true)
         return true
     }
 
-    private fun openSocket(apiKey: String, model: String, disableThinking: Boolean) {
+    private fun enterCommAudioMode() {
+        val am = audioManager ?: return
+        if (previousAudioMode != null) return
+        runCatching {
+            previousAudioMode = am.mode
+            am.mode = AudioManager.MODE_IN_COMMUNICATION
+        }
+    }
+
+    private fun restoreCommAudioMode() {
+        val am = audioManager ?: return
+        val prev = previousAudioMode ?: return
+        previousAudioMode = null
+        runCatching { am.mode = prev }
+    }
+
+    private fun openSocket(apiKey: String, model: String, disableThinking: Boolean, enableFastVad: Boolean) {
         val req = Request.Builder()
             .url(GeminiLiveProtocol.wsUrl(apiKey))
             .build()
@@ -139,7 +171,8 @@ class GeminiLiveClient(
                     systemPrompt = buildLiveSystemPrompt(),
                     toolsArray = ToolRegistry.toGeminiToolsArray(),
                     enableTranscriptions = true,
-                    disableThinking = disableThinking
+                    disableThinking = disableThinking,
+                    enableFastVad = enableFastVad
                 )
                 webSocket.send(setup.toString())
             }
@@ -170,19 +203,27 @@ class GeminiLiveClient(
     private fun handleDisconnect(reason: String) {
         if (!active) return
         val apiKey = preferences.getApiKey(AiProvider.GEMINI)
+        // If realtimeInputConfig rejected before setup completed, retry without it
+        if (!setupReady && !triedNoFastVad && apiKey.isNotBlank() &&
+            (reason.contains("realtime", true) || reason.contains("activity", true) || reason.contains("1007"))
+        ) {
+            triedNoFastVad = true
+            openSocket(apiKey, currentModel, disableThinking = !triedNoThinking, enableFastVad = false)
+            return
+        }
         // If thinkingConfig rejected before setup completed, retry once without it on same model
         if (!setupReady && !triedNoThinking && apiKey.isNotBlank() &&
             (reason.contains("thinking", true) || reason.contains("1007") || reason.contains("invalid", true))
         ) {
             triedNoThinking = true
-            openSocket(apiKey, currentModel, disableThinking = false)
+            openSocket(apiKey, currentModel, disableThinking = false, enableFastVad = !triedNoFastVad)
             return
         }
         // If preview model failed before setup completed, try latest alias once
         if (!setupReady && !triedFallbackModel && apiKey.isNotBlank()) {
             triedFallbackModel = true
             currentModel = GeminiLiveProtocol.FALLBACK_LIVE_MODEL
-            openSocket(apiKey, currentModel, disableThinking = !triedNoThinking)
+            openSocket(apiKey, currentModel, disableThinking = !triedNoThinking, enableFastVad = !triedNoFastVad)
             return
         }
         val wasSetup = setupReady
@@ -202,6 +243,7 @@ class GeminiLiveClient(
                 LiveServerEvent.SetupComplete -> {
                     setupReady = true
                     _isConnected.value = true
+                    enterCommAudioMode()
                     initAudioTrack()
                     startPlaybackLoop()
                     startMicStream()
@@ -232,8 +274,12 @@ class GeminiLiveClient(
                     if (u.isNotEmpty() || b.isNotEmpty()) {
                         onTurnSummary?.invoke(u, b)
                     }
-                    _isSpeaking.value = false
-                    _audioLevel.value = 0f
+                    turnCompletePending = true
+                    if (pendingPlaybackChunks.get() <= 0) {
+                        turnCompletePending = false
+                        _isSpeaking.value = false
+                        _audioLevel.value = 0f
+                    }
                 }
                 is LiveServerEvent.ToolCall -> {
                     executeToolCalls(ev.calls)
@@ -298,11 +344,12 @@ class GeminiLiveClient(
                     success = result.ok,
                     detail = result.message.take(160)
                 )
+                val compactPayload = GeminiLiveProtocol.compactToolOutputForLive(call.name, result.payload)
                 val safePayload = if (preferences.privacyShieldEnabled) {
-                    runCatching { JSONObject(PrivacyScrubber.scrub(result.payload.toString())) }
-                        .getOrDefault(result.payload)
+                    runCatching { JSONObject(PrivacyScrubber.scrub(compactPayload.toString())) }
+                        .getOrDefault(compactPayload)
                 } else {
-                    result.payload
+                    compactPayload
                 }
                 webSocket?.send(
                     GeminiLiveProtocol.buildToolResponseMessage(call.id, call.name, safePayload).toString()
@@ -389,10 +436,10 @@ class GeminiLiveClient(
             AudioFormat.ENCODING_PCM_16BIT
         ).coerceAtLeast(4800)
         audioTrack = runCatching {
-            AudioTrack.Builder()
+            val builder = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
@@ -403,9 +450,12 @@ class GeminiLiveClient(
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .build()
                 )
-                .setBufferSizeInBytes(minBuf * 2)
+                .setBufferSizeInBytes(minBuf)
                 .setTransferMode(AudioTrack.MODE_STREAM)
-                .build().apply { play() }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            }
+            builder.build().apply { play() }
         }.getOrNull()
     }
 
@@ -418,12 +468,24 @@ class GeminiLiveClient(
                 val track = audioTrack ?: run {
                     initAudioTrack()
                     audioTrack
-                } ?: continue
+                }
+                if (track == null) {
+                    pendingPlaybackChunks.decrementAndGet().coerceAtLeast(0)
+                    continue
+                }
                 _isSpeaking.value = true
                 _audioLevel.value = GeminiLiveProtocol.pcm16LeBytesRmsNormalized(pcm)
                 runCatching {
                     if (track.playState != AudioTrack.PLAYSTATE_PLAYING) track.play()
                     track.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
+                }
+                if (pendingPlaybackChunks.decrementAndGet() <= 0) {
+                    pendingPlaybackChunks.set(0)
+                    if (turnCompletePending) {
+                        turnCompletePending = false
+                        _isSpeaking.value = false
+                        _audioLevel.value = 0f
+                    }
                 }
             }
         }
@@ -432,14 +494,20 @@ class GeminiLiveClient(
     private fun enqueuePcm24kChunk(base64Pcm: String) {
         val pcm = runCatching { Base64.decode(base64Pcm, Base64.DEFAULT) }.getOrNull() ?: return
         if (pcm.isEmpty()) return
+        turnCompletePending = false
+        pendingPlaybackChunks.incrementAndGet()
         // Non-blocking enqueue so OkHttp's WebSocket thread never stalls on audio output!
-        playbackQueue.trySend(pcm)
+        if (!playbackQueue.trySend(pcm).isSuccess) {
+            pendingPlaybackChunks.decrementAndGet()
+        }
     }
 
     private fun drainPlaybackQueue() {
         while (playbackQueue.tryReceive().isSuccess) {
             // discard buffered audio immediately
         }
+        pendingPlaybackChunks.set(0)
+        turnCompletePending = false
     }
 
     private fun flushPlaybackImmediate() {
@@ -509,6 +577,7 @@ class GeminiLiveClient(
         drainPlaybackQueue()
         releaseMic()
         releaseTrack()
+        restoreCommAudioMode()
         runCatching { webSocket?.close(1000, "User stopped") }
         webSocket = null
         if (wasActive && notifyEnd) {

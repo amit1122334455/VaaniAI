@@ -28,9 +28,32 @@ class GeminiLiveProtocolTest {
             .getJSONObject("prebuiltVoiceConfig")
             .getString("voiceName")
         assertEquals("Leda", voice)
+        val vad = inner.getJSONObject("realtimeInputConfig").getJSONObject("automaticActivityDetection")
+        assertEquals("START_SENSITIVITY_HIGH", vad.getString("startOfSpeechSensitivity"))
+        assertEquals("END_SENSITIVITY_HIGH", vad.getString("endOfSpeechSensitivity"))
+        assertEquals(420, vad.getInt("silenceDurationMs"))
         assertTrue(inner.getJSONArray("tools").length() > 0)
         assertTrue(inner.has("inputAudioTranscription"))
         assertTrue(inner.has("outputAudioTranscription"))
+    }
+
+    @Test
+    fun compactToolOutputForLive_trimsLargeReadScreenPayloads() {
+        val els = org.json.JSONArray()
+        for (i in 1..65) {
+            els.put(
+                JSONObject()
+                    .put("id", i)
+                    .put("cx_pct", 50)
+                    .put("cy_pct", 40)
+                    .put("text", "Very long screen element label number $i " + "x".repeat(60))
+                    .put("clickable", true)
+            )
+        }
+        val raw = JSONObject().put("ok", true).put("package", "com.instagram.android").put("elements", els)
+        val compacted = GeminiLiveProtocol.compactToolOutputForLive("read_screen", raw)
+        assertEquals(42, compacted.getJSONArray("elements").length())
+        assertTrue(compacted.getJSONArray("elements").getJSONObject(0).getString("text").length <= 48)
     }
 
     @Test

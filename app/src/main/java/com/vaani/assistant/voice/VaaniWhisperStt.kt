@@ -72,6 +72,8 @@ class VaaniWhisperStt {
         val buf = ShortArray(1024)
         var heardSpeech = false
         var silenceMs = 0L
+        var noiseFloor = 0.010
+        var noiseSamples = 0
         val startMs = System.currentTimeMillis()
         var lastChunkMs = startMs
 
@@ -81,7 +83,7 @@ class VaaniWhisperStt {
                 val read = recorder.read(buf, 0, buf.size)
                 val now = System.currentTimeMillis()
                 val elapsed = now - startMs
-                if (elapsed > 14_000L) break
+                if (elapsed > 9_000L) break
 
                 if (read > 0) {
                     var sumSq = 0.0
@@ -100,13 +102,19 @@ class VaaniWhisperStt {
 
                     val dt = (now - lastChunkMs).coerceAtLeast(1L)
                     lastChunkMs = now
-                    if (rms > 0.022) {
+                    // Learn ambient background noise during first ~180ms so YouTube/Reels don't hold the mic open
+                    if (elapsed < 180L && noiseSamples < 6) {
+                        noiseFloor = (noiseFloor * noiseSamples + rms) / (noiseSamples + 1)
+                        noiseSamples++
+                    }
+                    val speechThreshold = maxOf(0.024, noiseFloor * 2.2)
+                    if (rms > speechThreshold) {
                         heardSpeech = true
                         silenceMs = 0L
                     } else {
                         silenceMs += dt
-                        if (heardSpeech && silenceMs >= 650L && elapsed >= 900L) break
-                        if (!heardSpeech && elapsed >= 4500L) break
+                        if (heardSpeech && silenceMs >= 550L && elapsed >= 780L) break
+                        if (!heardSpeech && elapsed >= 4200L) break
                     }
                 }
             }

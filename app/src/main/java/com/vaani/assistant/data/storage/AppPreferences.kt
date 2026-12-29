@@ -50,6 +50,10 @@ class AppPreferences(private val context: Context) {
             prefs.edit().putString("model_${provider.name}", provider.defaultModel).apply()
             return provider.defaultModel
         }
+        if (provider == AiProvider.GROQ && saved == "llama-3.3-70b-versatile") {
+            prefs.edit().putString("model_${provider.name}", provider.defaultModel).apply()
+            return provider.defaultModel
+        }
         return saved
     }
 

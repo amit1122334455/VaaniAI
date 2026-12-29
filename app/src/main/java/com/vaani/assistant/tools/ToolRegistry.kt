@@ -344,15 +344,24 @@ object ToolRegistry {
         return JSONArray().put(JSONObject().put("functionDeclarations", declarations))
     }
 
-    fun toOpenAiToolsArray(): JSONArray {
+    private val compactGroqToolNames = setOf(
+        "open_app", "set_flashlight", "set_volume", "set_brightness", "get_device_status",
+        "set_alarm", "set_timer", "lookup_contact", "make_call", "send_whatsapp_message",
+        "media_control", "web_search", "in_app_search", "read_screen", "tap_element",
+        "type_text", "scroll_screen", "global_action", "read_notifications", "save_note",
+        "remember_fact", "calculate", "open_map_navigation", "open_website"
+    )
+
+    fun toOpenAiToolsArray(compact: Boolean = false): JSONArray {
         val tools = JSONArray()
-        for (tool in allTools) {
+        val source = if (compact) allTools.filter { it.name in compactGroqToolNames } else allTools
+        for (tool in source) {
             val properties = JSONObject()
             val required = JSONArray()
             for (p in tool.params) {
                 val prop = JSONObject().apply {
                     put("type", p.type)
-                    put("description", p.description)
+                    if (!compact) put("description", p.description)
                     if (!p.enumValues.isNullOrEmpty()) {
                         put("enum", JSONArray(p.enumValues))
                     }
@@ -362,7 +371,7 @@ object ToolRegistry {
             }
             val functionObj = JSONObject().apply {
                 put("name", tool.name)
-                put("description", tool.description)
+                put("description", if (compact) tool.description.take(72) else tool.description)
                 put(
                     "parameters",
                     JSONObject().apply {

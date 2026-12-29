@@ -1214,8 +1214,8 @@ private fun StudioAiTab(
                     onModelChange(quickModels[it])
                 }
             } else if (state.provider == AiProvider.GROQ) {
-                val groqModels = listOf("llama-3.3-70b-versatile", "qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b")
-                ChipSection("Top Groq Models (Auto-fallback ON)", groqModels, groqModels.indexOf(state.model)) {
+                val groqModels = listOf("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b")
+                ChipSection("Active Groq Models (Auto-fallback ON)", groqModels, groqModels.indexOf(state.model)) {
                     onModelChange(groqModels[it])
                 }
             } else if (state.provider == AiProvider.OPENROUTER) {

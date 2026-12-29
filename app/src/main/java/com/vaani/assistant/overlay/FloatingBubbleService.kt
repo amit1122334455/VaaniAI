@@ -243,7 +243,8 @@ class FloatingBubbleService : Service() {
             app.preferences,
             app.memoryStore,
             app.toolExecutor,
-            app.actionTraceStore
+            app.actionTraceStore,
+            this@FloatingBubbleService
         ).also { gl ->
             gl.onToolStep = { step ->
                 uiHandler.post {

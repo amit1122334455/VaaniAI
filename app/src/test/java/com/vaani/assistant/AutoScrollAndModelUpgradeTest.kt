@@ -14,6 +14,14 @@ class AutoScrollAndModelUpgradeTest {
     }
 
     @Test
+    fun groqDefault_usesActiveModelAndCompactToolsAreSmaller() {
+        assertEquals("openai/gpt-oss-120b", AiProvider.GROQ.defaultModel)
+        val fullLen = com.vaani.assistant.tools.ToolRegistry.toOpenAiToolsArray(compact = false).toString().length
+        val compactLen = com.vaani.assistant.tools.ToolRegistry.toOpenAiToolsArray(compact = true).toString().length
+        org.junit.Assert.assertTrue("Compact Groq tools should be much smaller ($compactLen vs $fullLen)", compactLen < fullLen / 2)
+    }
+
+    @Test
     fun autoScroll_parsesStartAndStopInEnglishHinglishHindi() {
         assertEquals(ParsedIntent.AutoScroll("down"), OfflineCommandRouter.parseIntent("auto scroll"))
         assertEquals(ParsedIntent.AutoScroll("down"), OfflineCommandRouter.parseIntent("dheere dheere scroll karo"))

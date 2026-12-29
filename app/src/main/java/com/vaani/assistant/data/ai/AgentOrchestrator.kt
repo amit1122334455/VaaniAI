@@ -52,13 +52,14 @@ class AgentOrchestrator(
 ) {
     private val client = OkHttpClient.Builder()
         .connectionPool(ConnectionPool(5, 3, TimeUnit.MINUTES))
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(35, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(7, TimeUnit.SECONDS)
+        .readTimeout(18, TimeUnit.SECONDS)
+        .writeTimeout(12, TimeUnit.SECONDS)
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
     private val providerCooldownUntilMs = java.util.concurrent.ConcurrentHashMap<AiProvider, Long>()
+    private val retiredModels = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile
     private var lastFastestProvider: AiProvider? = null
 
@@ -195,6 +196,14 @@ class AgentOrchestrator(
                 else -> runOpenAiLoop(provider, safeInput, history, apiKey, model, onStepUpdate, quietMode)
             }
         } catch (e: IOException) {
+            traceStore?.record(
+                providerLabel = preferences.provider.displayName,
+                toolName = "network_error",
+                argsJson = JSONObject().put("model", preferences.activeModel).toString(),
+                latencyMs = 0L,
+                success = false,
+                detail = "${e.javaClass.simpleName}: ${e.message.orEmpty()}".take(160)
+            )
             val offline = OfflineCommandRouter.tryHandle(cleanInput, toolExecutor)
             if (offline != null) {
                 AgentResponse(
@@ -314,14 +323,19 @@ class AgentOrchestrator(
         quietMode: Boolean
     ): AgentResponse {
         val candidates = listOf(
-            primaryModel,
-            "llama-3.3-70b-versatile",
-            "qwen/qwen3.8-27b",
+            primaryModel.takeUnless { it == "llama-3.3-70b-versatile" } ?: "openai/gpt-oss-120b",
             "openai/gpt-oss-120b",
-            "openai/gpt-oss-20b"
-        ).filter { it.isNotBlank() }.distinct()
+            "openai/gpt-oss-20b",
+            "qwen/qwen3.8-27b"
+        ).filter { it.isNotBlank() && !retiredModels.contains("groq:$it") }.distinct()
+
+        if (candidates.isEmpty()) {
+            markCooldown(AiProvider.GROQ, 120_000L)
+            throw IllegalStateException("Groq models currently unavailable — cooldown active.")
+        }
 
         var lastError: Exception? = null
+        var saw429 = false
         for ((idx, modelId) in candidates.withIndex()) {
             try {
                 return runOpenAiLoop(AiProvider.GROQ, userText, history, apiKey, modelId, onStepUpdate, quietMode)
@@ -331,17 +345,23 @@ class AgentOrchestrator(
                 throw e
             } catch (e: Exception) {
                 val msg = e.message.orEmpty()
-                val retryable = msg.contains("429") || msg.contains("503") || msg.contains("500") ||
-                    msg.contains("404") || msg.contains("400") || msg.contains("decommissioned", true) ||
-                    msg.contains("not found", true) || msg.contains("rate", true) || msg.contains("overload", true)
+                val isRetired = msg.contains("404") || msg.contains("decommissioned", true) ||
+                    msg.contains("does not exist", true) || msg.contains("not found", true)
+                if (isRetired) retiredModels.add("groq:$modelId")
+                val isRateLimit = msg.contains("429") || msg.contains("rate", true)
+                if (isRateLimit) saw429 = true
+                val retryable = isRateLimit || isRetired || msg.contains("503") || msg.contains("500") ||
+                    msg.contains("400") || msg.contains("overload", true)
                 if (!retryable) throw e
                 lastError = e
                 if (idx < candidates.lastIndex) {
                     emitStep(onStepUpdate, "Switching Groq model…")
-                    kotlinx.coroutines.delay(if (msg.contains("429")) 220L else 100L)
+                    kotlinx.coroutines.delay(if (isRateLimit) 180L else 60L)
                 }
             }
         }
+        // Always cool down Groq after exhausting all models so subsequent turns never re-stall on 404/429!
+        markCooldown(AiProvider.GROQ, if (saw429) 60_000L else 180_000L)
         throw lastError ?: IllegalStateException("All Groq models unavailable right now.")
     }
 
@@ -451,6 +471,21 @@ class AgentOrchestrator(
             }
         }
         return null
+    }
+
+    private fun buildCompactSystemPrompt(quietMode: Boolean): String {
+        val assistantName = preferences.assistantName
+        val userName = preferences.userName
+        val lang = when (preferences.voiceLanguage) {
+            VoiceLanguage.HINDI -> "Reply naturally in concise Hindi (Devanagari)."
+            VoiceLanguage.HINGLISH -> "Reply naturally in concise Hinglish."
+            else -> "Reply concisely in friendly English."
+        }
+        val q = if (quietMode) " When a phone task succeeds, reply only 'Done'." else ""
+        val nick = preferences.pickNickname()
+        return "You are $assistantName, a fast, sweet Android voice assistant${if (userName.isNotBlank()) " for $userName" else ""}. " +
+            "Call user \"$nick\". $lang Keep reply to 1 short sentence. Start final reply with [happy]/[shy]/[laugh]/[playful]/[sad]/[calm]. " +
+            "Use tools for real Android actions (lookup_contact before make_call/send_whatsapp_message; read_screen before tap_element/type_text).$q"
     }
 
     private fun buildSystemPrompt(quietMode: Boolean = false): String {
@@ -719,26 +754,29 @@ Rules:
         onStepUpdate: ((String) -> Unit)? = null,
         quietMode: Boolean = false
     ): AgentResponse {
+        val compactGroq = provider == AiProvider.GROQ
         val messages = JSONArray()
         val histLimit = when {
+            compactGroq -> 2
             preferences.ecoPerformanceMode -> 3
             quietMode -> 4
             else -> 8
         }
         val scrubOn = preferences.privacyShieldEnabled
-        messages.put(JSONObject().put("role", "system").put("content", buildSystemPrompt(quietMode)))
+        val sysPrompt = if (compactGroq) buildCompactSystemPrompt(quietMode) else buildSystemPrompt(quietMode)
+        messages.put(JSONObject().put("role", "system").put("content", sysPrompt))
         for (msg in history.filter { !it.isError && it.text.isNotBlank() }.takeLast(histLimit)) {
             val safeHist = if (scrubOn) PrivacyScrubber.scrub(msg.text) else msg.text
             messages.put(
                 JSONObject()
                     .put("role", if (msg.role == MessageRole.USER) "user" else "assistant")
-                    .put("content", safeHist)
+                    .put("content", if (compactGroq) safeHist.take(220) else safeHist)
             )
         }
         messages.put(JSONObject().put("role", "user").put("content", userText))
 
         val actions = mutableListOf<ToolActionRecord>()
-        val toolsArray = ToolRegistry.toOpenAiToolsArray()
+        val toolsArray = ToolRegistry.toOpenAiToolsArray(compact = compactGroq)
         val headers = mutableMapOf<String, String>()
         if (apiKey.isNotBlank()) {
             headers["Authorization"] = "Bearer $apiKey"
@@ -758,7 +796,11 @@ Rules:
         val supportsReasoningEffort = provider == AiProvider.OPENROUTER &&
             (model.contains("glm", true) || model.equals("openrouter/free", true))
         val temp = preferences.aiCreativityPreset.temperature
-        val maxTokens = if (preferences.ecoPerformanceMode) 1024 else 1536
+        val maxTokens = when {
+            compactGroq -> 768
+            preferences.ecoPerformanceMode -> 1024
+            else -> 1536
+        }
         repeat(preferences.maxToolSteps) {
             val bodyJson = JSONObject()
                 .put("model", model)

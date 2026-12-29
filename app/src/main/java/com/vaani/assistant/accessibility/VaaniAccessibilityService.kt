@@ -237,6 +237,18 @@ class VaaniAccessibilityService : AccessibilityService() {
             delay(35L)
         }
 
+        // On Instagram (Stories tray, Reel overlays, custom views), ACTION_CLICK often returns true without opening anything!
+        // Use real touch gesture directly there, and for other apps verify or fall back cleanly.
+        val hasValidBounds = targetRect.width() > 0 && targetRect.height() > 0
+        val preferGesture = hasValidBounds && (
+            pkg.contains("instagram", ignoreCase = true) ||
+                label.contains("story", ignoreCase = true)
+            )
+        if (preferGesture) {
+            val tapped = performTapGesture(targetRect.centerX().toFloat(), targetRect.centerY().toFloat())
+            if (tapped) return okJson("Tapped '${label.take(40)}'.")
+        }
+
         // Try direct ACTION_CLICK on node or nearest clickable ancestor
         var current: AccessibilityNodeInfo? = node
         var hops = 0
@@ -252,7 +264,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
 
         // Fallback: tap exact center coordinates with GestureDescription (works on custom Compose/IG icons!)
-        if (targetRect.width() <= 0 || targetRect.height() <= 0) {
+        if (!hasValidBounds) {
             return failJson("Element bounds are empty.")
         }
         val tapped = performTapGesture(targetRect.centerX().toFloat(), targetRect.centerY().toFloat())

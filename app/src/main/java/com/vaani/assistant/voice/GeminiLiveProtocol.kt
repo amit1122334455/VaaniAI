@@ -42,7 +42,8 @@ object GeminiLiveProtocol {
         systemPrompt: String,
         toolsArray: JSONArray,
         enableTranscriptions: Boolean = true,
-        disableThinking: Boolean = true
+        disableThinking: Boolean = true,
+        enableFastVad: Boolean = true
     ): JSONObject {
         val genConfig = JSONObject()
             .put("responseModalities", JSONArray().put("AUDIO"))
@@ -70,11 +71,50 @@ object GeminiLiveProtocol {
                 )
             )
             .put("tools", toolsArray)
+        if (enableFastVad) {
+            setup.put(
+                "realtimeInputConfig",
+                JSONObject().put(
+                    "automaticActivityDetection",
+                    JSONObject()
+                        .put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
+                        .put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
+                        .put("prefixPaddingMs", 120)
+                        .put("silenceDurationMs", 420)
+                )
+            )
+        }
         if (enableTranscriptions) {
             setup.put("inputAudioTranscription", JSONObject())
             setup.put("outputAudioTranscription", JSONObject())
         }
         return JSONObject().put("setup", setup)
+    }
+
+    fun compactToolOutputForLive(name: String, payload: JSONObject): JSONObject {
+        if (name != "read_screen") return payload
+        val elements = payload.optJSONArray("elements") ?: return payload
+        val trimmed = JSONArray()
+        val limit = elements.length().coerceAtMost(42)
+        for (i in 0 until limit) {
+            val el = elements.optJSONObject(i) ?: continue
+            val copy = JSONObject()
+            copy.put("id", el.optInt("id"))
+            copy.put("cx_pct", el.optInt("cx_pct"))
+            copy.put("cy_pct", el.optInt("cy_pct"))
+            el.optString("text").takeIf { it.isNotBlank() }?.let { copy.put("text", it.take(48)) }
+            el.optString("desc").takeIf { it.isNotBlank() }?.let { copy.put("desc", it.take(48)) }
+            el.optString("hint").takeIf { it.isNotBlank() }?.let { copy.put("hint", it.take(32)) }
+            if (el.optBoolean("editable")) copy.put("editable", true)
+            if (el.optBoolean("clickable")) copy.put("clickable", true)
+            trimmed.put(copy)
+        }
+        return JSONObject()
+            .put("ok", payload.optBoolean("ok", true))
+            .put("package", payload.optString("package"))
+            .put("element_count", trimmed.length())
+            .put("elements", trimmed)
+            .put("message", payload.optString("message").take(80))
     }
 
     fun buildAudioChunkMessage(base64Pcm16k: String): JSONObject =
