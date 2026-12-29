@@ -176,14 +176,19 @@ class MainActivity : ComponentActivity() {
                 Surface(modifier = Modifier.fillMaxSize(), color = VaaniColors.Background) {
                     var showIntro by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
                     Box(modifier = Modifier.fillMaxSize()) {
-                        VaaniMainShell(vm = vm)
-                        // Runs FIRST on EVERY cold launch (even before onboarding or home stage!)
-                        com.vaani.assistant.ui.screens.GreetingSplashOverlay(
-                            visible = showIntro,
-                            assistantName = settings.assistantName,
-                            userName = settings.userName,
-                            onDismiss = { showIntro = false }
+                        VaaniMainShell(
+                            vm = vm,
+                            onOnboardingFinished = { showIntro = false }
                         )
+                        // Runs FIRST on cold launches AFTER onboarding (first launch plays the 4-step guided WelcomeOverlay!)
+                        if (settings.onboardingDone) {
+                            com.vaani.assistant.ui.screens.GreetingSplashOverlay(
+                                visible = showIntro,
+                                assistantName = settings.assistantName,
+                                userName = settings.userName,
+                                onDismiss = { showIntro = false }
+                            )
+                        }
                     }
                 }
             }
@@ -192,7 +197,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
+fun VaaniMainShell(
+    vm: AssistantViewModel = viewModel(),
+    onOnboardingFinished: () -> Unit = {}
+) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val messages by vm.messages.collectAsState()
@@ -273,10 +281,15 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
             selectedCharacter = settings.characterId,
             selectedTheme = settings.appTheme,
             backgroundStyle = settings.backgroundStyle,
+            userName = settings.userName,
+            onUserNameChange = vm::updateUserName,
             onSelectCharacter = vm::selectCharacter,
             onSelectTheme = vm::selectAppTheme,
             onRequestPermissions = { perms -> multiPermLauncher.launch(perms) },
-            onStart = vm::completeOnboarding
+            onStart = {
+                onOnboardingFinished()
+                vm.completeOnboarding()
+            }
         )
         return
     }

@@ -122,8 +122,8 @@ enum class AppThemeId(
     val accentHex: Long,
     val isLight: Boolean = false
 ) {
-    // v15.0 Atelier Studio Minimal Themes (Default — matte carbon + warm ivory + coral dot)
-    ATELIER_NOIR("Atelier Noir", 0xFF09090B, 0xFF131317, 0xFF1B1B21, 0xFF282831, 0xFFF5F2EB, 0xFF938E86, 0xFFFF5E3A),
+    // v15.0 / v18.0 Atelier Studio Minimal Themes (Default — velvet carbon + warm ivory + luminous coral)
+    ATELIER_NOIR("Atelier Noir", 0xFF070709, 0xFF121216, 0xFF1A1A20, 0xFF26262E, 0xFFF7F4EE, 0xFF9A958D, 0xFFFF5A36),
     ATELIER_PAPER("Atelier Paper", 0xFFF6F4EF, 0xFFFFFFFF, 0xFFECE9E2, 0xFFDFDBD2, 0xFF141312, 0xFF6B6760, 0xFFE84C2C, isLight = true),
     // v12.0 Flagship Glassy Aurora Themes
     AURORA_GLASS("Aurora Glass", 0xFF060913, 0xFF0E1526, 0xFF151F35, 0xFF263452, 0xFFF0F6FF, 0xFF93A8CA, 0xFF22D3EE),
