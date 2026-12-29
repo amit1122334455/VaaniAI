@@ -174,7 +174,17 @@ class MainActivity : ComponentActivity() {
             }
             VaaniTheme(themeId = activeTheme) {
                 Surface(modifier = Modifier.fillMaxSize(), color = VaaniColors.Background) {
-                    VaaniMainShell(vm = vm)
+                    var showIntro by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        VaaniMainShell(vm = vm)
+                        // Runs FIRST on EVERY cold launch (even before onboarding or home stage!)
+                        com.vaani.assistant.ui.screens.GreetingSplashOverlay(
+                            visible = showIntro,
+                            assistantName = settings.assistantName,
+                            userName = settings.userName,
+                            onDismiss = { showIntro = false }
+                        )
+                    }
                 }
             }
         }
@@ -201,7 +211,6 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
     val settings by vm.settings.collectAsState()
 
     var currentTab by remember { mutableStateOf(AppTab.COMPANION) }
-    var showGreeting by remember { mutableStateOf(true) }
     var memoryInitialTab by remember { mutableIntStateOf(0) }
     var memoryTabTrigger by remember { mutableIntStateOf(0) }
     var permRefreshKey by remember { mutableIntStateOf(0) }
@@ -465,14 +474,6 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                 )
             }
         }
-
-        // Opening time-aware greeting + waving hello animation (once per launch, tap to skip)
-        com.vaani.assistant.ui.screens.GreetingSplashOverlay(
-            visible = showGreeting,
-            assistantName = settings.assistantName,
-            userName = settings.userName,
-            onDismiss = { showGreeting = false }
-        )
     }
 }
 

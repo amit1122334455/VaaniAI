@@ -1250,7 +1250,7 @@ private fun StudioAiTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Optimization & Safety", badge = "v17.0", badgeTint = VaaniColors.Sage)
+        StudioSectionHeader("Optimization & Safety", badge = "v17.1", badgeTint = VaaniColors.Sage)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1743,7 +1743,7 @@ private fun StudioInfoTab(
                 color = VaaniColors.Bone
             )
             Spacer(Modifier.height(4.dp))
-            StudioBadge(text = "v17.0.0 • FINAL STUDIO", tint = VaaniColors.DustyRed)
+            StudioBadge(text = "v17.1.0 • FINAL STUDIO", tint = VaaniColors.DustyRed)
             Spacer(Modifier.height(12.dp))
             Text(
                 text = "Made with ♥ by Ammucreation",
@@ -1780,7 +1780,7 @@ private fun StudioInfoTab(
             StudioInsetDivider()
             InfoRow("Phone Control", "Android Accessibility + optional Shizuku")
             StudioInsetDivider()
-            InfoRow("Build", "v17.0.0 (code 43) • Min Android 8.0")
+            InfoRow("Build", "v17.1.0 (code 44) • Min Android 8.0")
         }
 
         // Privacy & Safety Guarantee
