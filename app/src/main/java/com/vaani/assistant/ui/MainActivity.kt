@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -70,6 +71,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SentimentSatisfiedAlt
@@ -610,12 +612,14 @@ private fun CompanionTabContent(
     onTriggerMic: () -> Unit
 ) {
     var inputText by remember { mutableStateOf("") }
+    var showTypeComposer by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val cinemaStage = messages.isEmpty() && !imeOpen && !showTypeComposer
 
     val targetAvatarSize = when {
-        imeOpen -> 84.dp
-        messages.isEmpty() -> 288.dp
-        else -> 118.dp
+        imeOpen -> 76.dp
+        messages.isEmpty() -> 320.dp
+        else -> 108.dp
     }
     val avatarSize by animateDpAsState(
         targetValue = targetAvatarSize,
@@ -625,8 +629,313 @@ private fun CompanionTabContent(
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
+            showTypeComposer = false
             listState.animateScrollToItem(messages.size - 1)
         }
+    }
+
+    if (cinemaStage) {
+        // ─── v16.0 Concept A: Full-Bleed Cinema Voice Stage (Pi / Arc Voice Style) ───
+        val starters = listOf(
+            StarterTile("Chat", "Sweet reply", "Tum bahut cute ho", Icons.Rounded.Favorite, VaaniColors.Bone),
+            StarterTile("Instagram", "Like post", "Instagram kholo aur post like karo", Icons.Rounded.ThumbUp, VaaniColors.Bone),
+            StarterTile("Joke", "Make me laugh", "Koi funny joke sunao", Icons.Rounded.SentimentSatisfiedAlt, VaaniColors.Bone),
+            StarterTile("Alerts", "Read msgs", "Meri notifications padho", Icons.Rounded.NotificationsActive, VaaniColors.Bone),
+            StarterTile("Torch", "Toggle", "Flashlight on karo", Icons.Rounded.FlashlightOn, VaaniColors.Bone),
+            StarterTile("Battery", "Status", "Battery kitni hai?", Icons.Rounded.BatteryChargingFull, VaaniColors.Bone)
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = 82.dp)
+        ) {
+            // 1. Edge-to-edge full-bleed portrait backdrop
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.76f)
+                    .align(Alignment.TopCenter)
+                    .clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp))
+                    .background(Color(0xFFF8F4F1))
+            ) {
+                CompanionAvatarSlot(
+                    settings = settings,
+                    customVrmFile = customVrmFile,
+                    currentEmotion = currentEmotion,
+                    voicePhase = voicePhase,
+                    speechAmp = speechAmp,
+                    rmsLevel = rmsLevel,
+                    size = 420.dp,
+                    fullStage = true,
+                    onTap = onAvatarTap,
+                    onDoubleTap = onAvatarDoubleTap
+                )
+                // Soft top vignette so overlaid header reads razor-sharp
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(96.dp)
+                        .align(Alignment.TopCenter)
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.34f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                )
+            }
+
+            // 2. Silky multi-stop vertical scrim merging portrait smoothly into canvas
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.38f to Color.Transparent,
+                                0.60f to VaaniColors.Background.copy(alpha = 0.88f),
+                                0.72f to VaaniColors.Background,
+                                1.0f to VaaniColors.Background
+                            )
+                        )
+                    )
+            )
+
+            // 3. Minimal floating overlaid top bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .springClickable(onClick = onOpenStudio),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color(0xFF101013).copy(alpha = 0.62f))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                            .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        StudioBrandMark(size = 28.dp, accent = VaaniColors.DustyRed)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = settings.assistantName,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                letterSpacing = (-0.2).sp
+                            ),
+                            color = Color.White
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (settings.hasApiKey) Color(0xFF4ADE80) else Color(0xFFFBBF24))
+                        )
+                    }
+                }
+                // Minimal circular theme toggle over portrait
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF101013).copy(alpha = 0.62f))
+                        .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                        .springClickable(onClick = onToggleLightDark),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (VaaniColors.IsLight) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                        contentDescription = "Toggle theme",
+                        tint = Color.White,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+
+            // 4. Bottom-anchored Cinema Voice Call Stage
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Live mood / voice status pill
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(VaaniColors.SurfaceElevated)
+                        .border(0.8.dp, VaaniColors.BorderSubtle, CircleShape)
+                ) {
+                    MoodStatusBadge(
+                        voicePhase = voicePhase,
+                        currentEmotion = currentEmotion,
+                        handsFreeActive = handsFreeActive,
+                        compact = false
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+
+                // Editorial headline
+                Text(
+                    text = when {
+                        voicePhase == VoicePhase.LISTENING -> partialText.ifBlank { "Sun rahi hoon…" }
+                        voicePhase == VoicePhase.THINKING -> "Soch rahi hoon…"
+                        voicePhase == VoicePhase.SPEAKING -> "Bol rahi hoon…"
+                        settings.userName.isNotBlank() -> "Hey, ${settings.userName}."
+                        else -> "Hey, boliye."
+                    },
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = 30.sp,
+                        lineHeight = 35.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.9).sp
+                    ),
+                    color = VaaniColors.Bone,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 24.dp)
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (settings.hasApiKey) {
+                        "${settings.provider.displayName} • Tap orb for live call"
+                    } else {
+                        "Tap Studio to connect Gemini key"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = VaaniColors.Muted
+                )
+
+                if (statusHint != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = statusHint,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = VaaniColors.DustyRed,
+                        modifier = Modifier
+                            .padding(horizontal = 24.dp)
+                            .clickable(onClick = onClearStatusHint)
+                    )
+                }
+
+                Spacer(Modifier.height(18.dp))
+
+                // Single monochrome horizontal starter strip (zero rainbow grid!)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(starters) { tile ->
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(VaaniColors.Surface)
+                                .border(0.8.dp, VaaniColors.BorderSubtle, CircleShape)
+                                .springClickable { onSubmitMessage(tile.prompt) }
+                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = tile.icon,
+                                contentDescription = null,
+                                tint = VaaniColors.Bone,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = tile.title,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = VaaniColors.Bone,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(22.dp))
+
+                // Centerpiece Arc / Pi Call Control Row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 36.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Left: Keyboard / Type toggle
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(VaaniColors.Surface)
+                            .border(0.9.dp, VaaniColors.BorderSubtle, CircleShape)
+                            .springClickable { showTypeComposer = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Keyboard,
+                            contentDescription = "Type message",
+                            tint = VaaniColors.Bone,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    // Center: Iconic 76dp Voice Call Orb inside subtle breathing halo
+                    Box(
+                        modifier = Modifier
+                            .size(92.dp)
+                            .clip(CircleShape)
+                            .background(VaaniColors.DustyRed.copy(alpha = if (VaaniColors.IsLight) 0.10f else 0.14f))
+                            .border(
+                                1.dp,
+                                VaaniColors.DustyRed.copy(alpha = if (voicePhase != VoicePhase.IDLE) 0.55f else 0.24f),
+                                CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        VoiceOrb(phase = voicePhase, rmsLevel = rmsLevel, size = 76.dp, onClick = onTriggerMic)
+                    }
+
+                    // Right: Live Screen Bubble toggle
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(if (settings.bubbleEnabled) VaaniColors.SageSoft else VaaniColors.Surface)
+                            .border(
+                                0.9.dp,
+                                if (settings.bubbleEnabled) VaaniColors.Sage.copy(alpha = 0.5f) else VaaniColors.BorderSubtle,
+                                CircleShape
+                            )
+                            .springClickable(onClick = onToggleLiveBubble),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = "Toggle Live Bubble",
+                            tint = if (settings.bubbleEnabled) VaaniColors.Sage else VaaniColors.Bone,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
+        return
     }
 
     Column(
@@ -1056,6 +1365,17 @@ private fun CompanionTabContent(
                 .padding(start = 18.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (messages.isEmpty() && showTypeComposer) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Back to voice stage",
+                    tint = VaaniColors.Muted,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .springClickable { showTypeComposer = false }
+                )
+                Spacer(Modifier.width(8.dp))
+            }
             Box(
                 modifier = Modifier
                     .weight(1f)

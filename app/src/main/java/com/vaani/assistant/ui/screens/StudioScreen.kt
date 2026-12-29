@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -477,25 +479,23 @@ private fun StudioLookTab(
     onSelectFrame: (AvatarFrame) -> Unit,
     onSelectParticles: (ParticleStyle) -> Unit
 ) {
-    // 1. Visual Theme Swatch Grid
+    // 1. Visual Theme Swatch Carousel (zero orphan rows + accurate live count)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Studio Palette", badge = "4 LIGHT • 5 DARK")
         val themes = AppThemeId.entries
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            themes.chunked(3).forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    rowItems.forEach { theme ->
-                        ThemePreviewTile(
-                            theme = theme,
-                            selected = theme == state.appTheme,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onSelectTheme(theme) }
-                        )
-                    }
-                }
+        val lightCount = themes.count { it.isLight }
+        val darkCount = themes.size - lightCount
+        StudioSectionHeader("Studio Palette", badge = "$lightCount LIGHT • $darkCount DARK")
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(themes) { theme ->
+                ThemePreviewTile(
+                    theme = theme,
+                    selected = theme == state.appTheme,
+                    modifier = Modifier.width(114.dp),
+                    onClick = { onSelectTheme(theme) }
+                )
             }
         }
     }
@@ -1246,7 +1246,7 @@ private fun StudioAiTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Optimization & Safety", badge = "v15.0", badgeTint = VaaniColors.Sage)
+        StudioSectionHeader("Optimization & Safety", badge = "v16.0", badgeTint = VaaniColors.Sage)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
