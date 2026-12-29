@@ -105,8 +105,8 @@ class VaaniWhisperStt {
                         silenceMs = 0L
                     } else {
                         silenceMs += dt
-                        if (heardSpeech && silenceMs >= 1150L && elapsed >= 1200L) break
-                        if (!heardSpeech && elapsed >= 5500L) break
+                        if (heardSpeech && silenceMs >= 650L && elapsed >= 900L) break
+                        if (!heardSpeech && elapsed >= 4500L) break
                     }
                 }
             }

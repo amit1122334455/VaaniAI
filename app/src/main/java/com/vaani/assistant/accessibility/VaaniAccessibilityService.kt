@@ -60,17 +60,32 @@ class VaaniAccessibilityService : AccessibilityService() {
      */
     fun startAutoScroll(direction: String = "down"): JSONObject {
         val dir = direction.lowercase().trim().let { if (it == "up") "up" else "down" }
-        val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
-        if (isBlockedPackage(pkg)) {
+        val originPkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (isBlockedPackage(originPkg)) {
             return failJson("Blocked on banking/UPI/wallet app for your safety.")
         }
         stopAutoScroll()
         LiveAgentOverlayController.updateStep(this, "Auto-scrolling $dir • say 'ruko'")
+        val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
         autoScrollJob = serviceScope.launch {
+            var steps = 0
             while (isActive) {
                 val curPkg = rootInActiveWindow?.packageName?.toString().orEmpty()
-                if (isBlockedPackage(curPkg)) break
+                val stopWhy = AutoScrollSafety.stopReason(
+                    originPackage = originPkg,
+                    currentPackage = curPkg,
+                    isScreenInteractive = pm?.isInteractive ?: true,
+                    isKeyguardLocked = km?.isKeyguardLocked ?: false,
+                    isBlockedApp = isBlockedPackage(curPkg),
+                    stepCount = steps
+                )
+                if (stopWhy != null) {
+                    autoScrollJob = null
+                    break
+                }
                 scrollScreen(dir, smoothSlow = true)
+                steps++
                 delay(1650L)
             }
         }

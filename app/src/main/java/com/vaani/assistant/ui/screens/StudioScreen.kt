@@ -823,8 +823,13 @@ private fun StudioVoiceTab(
                 label = { Text("Sarvam AI API Key") },
                 placeholder = { Text("sk_... / subscription key", color = VaaniColors.Muted) },
                 supportingText = {
-                    val saved = if (state.sarvamApiKey.isNotBlank()) "Saved ✓ • " else ""
-                    Text("${saved}Free credits: dashboard.sarvam.ai", style = MaterialTheme.typography.labelSmall, color = if (state.sarvamApiKey.isNotBlank()) VaaniColors.Sage else VaaniColors.Muted)
+                    val warning = com.vaani.assistant.data.ai.ApiKeyValidator.validateVoiceKey("Sarvam", state.sarvamApiKey)
+                    if (warning != null) {
+                        Text(warning, style = MaterialTheme.typography.labelSmall, color = VaaniColors.DustyRed)
+                    } else {
+                        val saved = if (state.sarvamApiKey.isNotBlank()) "Saved ✓ • " else ""
+                        Text("${saved}Free credits: dashboard.sarvam.ai", style = MaterialTheme.typography.labelSmall, color = if (state.sarvamApiKey.isNotBlank()) VaaniColors.Sage else VaaniColors.Muted)
+                    }
                 },
                 singleLine = true,
                 visualTransformation = if (showSarvamKey) VisualTransformation.None else PasswordVisualTransformation(),
@@ -870,8 +875,13 @@ private fun StudioVoiceTab(
                 label = { Text("ElevenLabs API Key") },
                 placeholder = { Text("sk_...", color = VaaniColors.Muted) },
                 supportingText = {
-                    val saved = if (state.elevenLabsApiKey.isNotBlank()) "Saved ✓ • " else ""
-                    Text("${saved}elevenlabs.io → Profile → API Keys", style = MaterialTheme.typography.labelSmall, color = if (state.elevenLabsApiKey.isNotBlank()) VaaniColors.Sage else VaaniColors.Muted)
+                    val warning = com.vaani.assistant.data.ai.ApiKeyValidator.validateVoiceKey("ElevenLabs", state.elevenLabsApiKey)
+                    if (warning != null) {
+                        Text(warning, style = MaterialTheme.typography.labelSmall, color = VaaniColors.DustyRed)
+                    } else {
+                        val saved = if (state.elevenLabsApiKey.isNotBlank()) "Saved ✓ • " else ""
+                        Text("${saved}elevenlabs.io → Profile → API Keys", style = MaterialTheme.typography.labelSmall, color = if (state.elevenLabsApiKey.isNotBlank()) VaaniColors.Sage else VaaniColors.Muted)
+                    }
                 },
                 singleLine = true,
                 visualTransformation = if (showElevenKey) VisualTransformation.None else PasswordVisualTransformation(),
@@ -1128,12 +1138,21 @@ private fun StudioAiTab(
                 label = { Text("${state.provider.displayName} API Key") },
                 placeholder = { Text(state.provider.keyHint, color = VaaniColors.Muted) },
                 supportingText = {
-                    val saved = if (state.apiKey.isNotBlank()) "Saved ✓ • " else ""
-                    Text(
-                        "${saved}Stored locally • ${state.provider.keyConsoleUrl}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (state.apiKey.isNotBlank()) VaaniColors.Sage else VaaniColors.Muted
-                    )
+                    val warning = com.vaani.assistant.data.ai.ApiKeyValidator.validateProviderKey(state.provider, state.apiKey)
+                    if (warning != null) {
+                        Text(
+                            warning,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VaaniColors.DustyRed
+                        )
+                    } else {
+                        val saved = if (state.apiKey.isNotBlank()) "Saved ✓ • " else ""
+                        Text(
+                            "${saved}Stored locally • ${state.provider.keyConsoleUrl}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (state.apiKey.isNotBlank()) VaaniColors.Sage else VaaniColors.Muted
+                        )
+                    }
                 },
                 singleLine = true,
                 visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
@@ -1199,7 +1218,7 @@ private fun StudioAiTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Optimization & Safety", badge = "v13.7", badgeTint = VaaniColors.Sage)
+        StudioSectionHeader("Optimization & Safety", badge = "v13.8", badgeTint = VaaniColors.Sage)
         Column(
             modifier = Modifier
                 .fillMaxWidth()

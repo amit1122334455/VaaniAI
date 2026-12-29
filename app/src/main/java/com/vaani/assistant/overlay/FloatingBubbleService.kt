@@ -199,10 +199,19 @@ class FloatingBubbleService : Service() {
             }
         }
 
-        // React smoothly to live voice RMS amplitude inside the Liquid Orb waveform!
+        // React smoothly to live voice RMS amplitude while listening AND speech amplitude while speaking!
         scope.launch {
             voiceManager?.rmsLevel?.collect { rms ->
-                bubbleView?.setAudioLevel(rms)
+                if (voiceManager?.isSpeaking?.value != true) {
+                    bubbleView?.setAudioLevel(rms)
+                }
+            }
+        }
+        scope.launch {
+            voiceManager?.speechAmplitude?.collect { amp ->
+                if (voiceManager?.isSpeaking?.value == true) {
+                    bubbleView?.setAudioLevel(amp)
+                }
             }
         }
 
@@ -212,9 +221,10 @@ class FloatingBubbleService : Service() {
                 if (speaking) {
                     setOrbState(OrbState.SPEAKING)
                 } else if (awaitingAutoListen) {
+                    bubbleView?.setAudioLevel(0f)
                     awaitingAutoListen = false
                     if (liveLoopActive && app.preferences.continuousVoiceMode && pendingConfirm == null) {
-                        delay(420L)
+                        delay(120L)
                         if (liveLoopActive && activeTaskJob?.isActive != true) {
                             startLiveListening()
                         }
@@ -492,13 +502,16 @@ class FloatingBubbleService : Service() {
                 return@launch
             }
 
-            // Pure action completed: SILENT 4 out of 5 times — only whisper "Ho gaya" occasionally!
+            // Pure action completed: quick natural confirmation on call-feel mode (stay silent only on repeated scrolls!)
             val isInfoAction = response.actions.any {
                 it.toolName == "get_device_status" || it.toolName == "read_notifications" || it.toolName == "calculate"
             }
             if (response.actions.isNotEmpty() && !isInfoAction) {
                 quietTaskCounter++
-                val whisperNow = (quietTaskCounter % 5 == 0) && app.preferences.autoSpeak
+                val isScrollAction = response.actions.all {
+                    it.toolName == "scroll_screen" || it.toolName == "instagram_next_reel"
+                }
+                val whisperNow = !isScrollAction && app.preferences.autoSpeak
                 val doneSummary = response.actions.lastOrNull()?.label ?: "Done"
                 LiveAgentOverlayController.showHud(
                     context = this@FloatingBubbleService,
@@ -506,7 +519,7 @@ class FloatingBubbleService : Service() {
                     title = "Done ✓",
                     subtitle = doneSummary,
                     heard = clean,
-                    autoHideMs = if (liveLoopActive) 1100L else 1800L
+                    autoHideMs = if (liveLoopActive) 950L else 1600L
                 )
                 val openedApp = response.actions.any { it.toolName == "open_app" || it.toolName == "open_website" }
                 if (whisperNow) {
@@ -515,8 +528,7 @@ class FloatingBubbleService : Service() {
                     val shortWord = listOf("Ho gaya.", "Done.", "Kar diya.").random()
                     voiceManager?.speak(shortWord, app.preferences.voiceLanguage.code, response.emotion)
                 } else if (liveLoopActive && pendingConfirm == null) {
-                    // Faster settle after app launches & actions (was 920ms / 420ms!)
-                    delay(if (openedApp) 480L else 280L)
+                    delay(if (openedApp) 260L else 150L)
                     if (liveLoopActive && activeTaskJob?.isActive != true) {
                         startLiveListening()
                     }
@@ -592,8 +604,10 @@ class FloatingBubbleService : Service() {
         pendingConfirm = null
         activeTaskJob?.cancel()
         activeTaskJob = null
+        com.vaani.assistant.accessibility.VaaniAccessibilityService.instance?.stopAutoScroll()
         voiceManager?.stopListening()
         voiceManager?.stopSpeaking()
+        bubbleView?.setAudioLevel(0f)
         LiveAgentOverlayController.setGlowActive(this, false)
         setOrbState(OrbState.IDLE)
         if (!silent && !message.isNullOrBlank()) {
@@ -1141,6 +1155,7 @@ class FloatingBubbleService : Service() {
         }
 
         fun stop(context: Context) {
+            com.vaani.assistant.accessibility.VaaniAccessibilityService.instance?.stopAutoScroll()
             context.stopService(Intent(context, FloatingBubbleService::class.java))
         }
     }

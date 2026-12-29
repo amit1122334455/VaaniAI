@@ -217,11 +217,13 @@ class AgentOrchestrator(
         } catch (e: Exception) {
             if (lastFastestProvider == provider) lastFastestProvider = null
             // Automatic cross-provider failover if active provider failed & user saved another key!
-            val backupRes = tryCrossProviderFallback(provider, safeInput, history, onStepUpdate, quietMode)
+            val backupFailures = mutableListOf<String>()
+            val backupRes = tryCrossProviderFallback(provider, safeInput, history, onStepUpdate, quietMode, backupFailures)
             if (backupRes != null) {
                 backupRes
             } else {
-                val msg = e.message ?: "API error"
+                val rawMsg = e.message ?: "API error"
+                val msg = ApiKeyValidator.formatAuthErrorMessage(provider, rawMsg)
                 traceStore?.record(
                     providerLabel = provider.displayName,
                     toolName = "api_error",
@@ -231,15 +233,18 @@ class AgentOrchestrator(
                     detail = msg.take(160)
                 )
                 val shortLabel = when {
-                    msg.contains("429") || msg.contains("quota", true) || msg.contains("rate", true) -> "Rate limit (429)"
-                    msg.contains("402") -> "Balance/Credit needed (402)"
-                    msg.contains("401") || msg.contains("403") || msg.contains("API key", true) -> "Invalid API key"
-                    msg.contains("404") || msg.contains("not found", true) -> "Model not found"
-                    msg.contains("503") || msg.contains("500") || msg.contains("overload", true) -> "Server busy"
+                    rawMsg.contains("429") || rawMsg.contains("quota", true) || rawMsg.contains("rate", true) -> "Rate limit (429)"
+                    rawMsg.contains("402") -> "Balance/Credit needed (402)"
+                    rawMsg.contains("401") || rawMsg.contains("403") || rawMsg.contains("API key", true) -> "Invalid API key"
+                    rawMsg.contains("404") || rawMsg.contains("not found", true) -> "Model not found"
+                    rawMsg.contains("503") || rawMsg.contains("500") || rawMsg.contains("overload", true) -> "Server busy"
                     else -> "API error"
                 }
+                val backupNote = if (backupFailures.isNotEmpty()) {
+                    "\nBackup bhi fail: ${backupFailures.joinToString(", ")}"
+                } else ""
                 AgentResponse(
-                    reply = "$shortLabel — ${msg.take(120)}",
+                    reply = "$shortLabel — ${msg.take(140)}$backupNote",
                     emotion = AvatarEmotion.SAD,
                     isError = true,
                     shortErrorLabel = shortLabel
@@ -386,7 +391,8 @@ class AgentOrchestrator(
         userText: String,
         history: List<ChatMessage>,
         onStepUpdate: ((String) -> Unit)?,
-        quietMode: Boolean
+        quietMode: Boolean,
+        failuresOut: MutableList<String>? = null
     ): AgentResponse? {
         // Native FreeLLMAPI-style automatic failover pool — promotes last fastest healthy provider (OpenUltron-style)!
         val baseOrder = listOf(
@@ -418,7 +424,25 @@ class AgentOrchestrator(
                 }
             }.getOrElse { e ->
                 if (e is CancellationException) throw e
-                if (e.message.orEmpty().contains("429")) markCooldown(alt, 45_000L)
+                val rawAltErr = e.message.orEmpty()
+                val cleanAltErr = ApiKeyValidator.formatAuthErrorMessage(alt, rawAltErr)
+                if (rawAltErr.contains("429")) markCooldown(alt, 45_000L)
+                val codeTag = when {
+                    rawAltErr.contains("401") || rawAltErr.contains("403") -> "401"
+                    rawAltErr.contains("429") -> "429"
+                    rawAltErr.contains("402") -> "402"
+                    rawAltErr.contains("404") -> "404"
+                    else -> "err"
+                }
+                failuresOut?.add("${alt.displayName} ($codeTag)")
+                traceStore?.record(
+                    providerLabel = alt.displayName,
+                    toolName = "fallback_error",
+                    argsJson = JSONObject().put("model", altModel).toString(),
+                    latencyMs = 0L,
+                    success = false,
+                    detail = cleanAltErr.take(160)
+                )
                 null
             }
             if (ok != null) {
