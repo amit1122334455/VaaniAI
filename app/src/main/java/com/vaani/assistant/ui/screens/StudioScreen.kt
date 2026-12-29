@@ -1156,6 +1156,7 @@ private fun StudioAiTab(
                     colors = studioTextFieldColors()
                 )
                 val presets = listOf(
+                    "Cloudflare Proxy" to "https://bhumika-proxy.your-name.workers.dev/v1",
                     "FreeLLMAPI" to "http://localhost:3001/v1",
                     "NVIDIA NIM" to "https://integrate.api.nvidia.com/v1",
                     "GitHub Models" to "https://models.inference.ai.azure.com"
@@ -1250,7 +1251,7 @@ private fun StudioAiTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Optimization & Safety", badge = "v18.0", badgeTint = VaaniColors.Sage)
+        StudioSectionHeader("Optimization & Safety", badge = "v18.1", badgeTint = VaaniColors.Sage)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1727,77 +1728,83 @@ private fun StudioInfoTab(
     onOpenTraces: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Brand Identity Hero
+        // Brand Identity Hero (Clean, zero emoji, studio editorial)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .studioCard(cornerRadius = 24.dp)
-                .padding(horizontal = 20.dp, vertical = 24.dp),
+                .padding(horizontal = 22.dp, vertical = 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             com.vaani.assistant.ui.components.StudioBrandMark(size = 56.dp, accent = VaaniColors.DustyRed)
             Spacer(Modifier.height(14.dp))
             Text(
                 text = "$assistantName AI",
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.6).sp
+                ),
                 color = VaaniColors.Bone
             )
-            Spacer(Modifier.height(4.dp))
-            StudioBadge(text = "v18.0.0 • FINAL STUDIO", tint = VaaniColors.DustyRed)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
+            StudioBadge(text = "VERSION 18.1 • STUDIO", tint = VaaniColors.DustyRed)
+            Spacer(Modifier.height(14.dp))
             Text(
-                text = "Made with ♥ by Ammucreation",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                text = "Made with Ammucreation",
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.2.sp
+                ),
                 color = VaaniColors.Bone
             )
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
-                text = "Designed for fast, natural Hindi & English voice calls with A-to-Z Android phone control.",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "A calm, voice-first AI companion crafted for natural conversations and seamless everyday assistance on Android.",
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
                 color = VaaniColors.Muted,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
 
-        // How It Was Built
-        StudioSectionHeader("How It Was Built")
+        // Concise Professional Overview (no excessive internal tool dump)
+        StudioSectionHeader("Overview")
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .studioCard(cornerRadius = 22.dp)
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             InfoRow("Creator", "Ammucreation")
             StudioInsetDivider()
-            InfoRow("UI & Engine", "Kotlin • Jetpack Compose • Atelier Studio")
+            InfoRow("Design System", "Atelier Studio")
             StudioInsetDivider()
-            InfoRow("Real-Time Call", "Gemini Live WebSocket (16kHz / 24kHz PCM)")
+            InfoRow("Platform", "Android 8.0+ (Kotlin & Compose)")
             StudioInsetDivider()
-            InfoRow("Voice & STT", "Gemini Native • Sarvam • Groq Whisper")
+            InfoRow("Voice Engine", "Real-Time Native Audio")
             StudioInsetDivider()
-            InfoRow("Multi-AI Pool", "Gemini • Groq • OpenRouter • DeepSeek • Cerebras")
+            InfoRow("AI Models", "Gemini • Groq • OpenRouter")
             StudioInsetDivider()
-            InfoRow("Phone Control", "Android Accessibility + optional Shizuku")
+            InfoRow("Shared Access", "Personal Keys or Cloud Proxy")
             StudioInsetDivider()
-            InfoRow("Build", "v18.0.0 (code 45) • Min Android 8.0")
+            InfoRow("Release", "v18.1.0 (build 46)")
         }
 
-        // Privacy & Safety Guarantee
-        StudioSectionHeader("Privacy & Safety")
+        // Privacy & Trust Card
+        StudioSectionHeader("Privacy & Trust")
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .studioCard(cornerRadius = 22.dp)
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Your API keys stay strictly on your device. Banking, UPI, wallets, and password fields are automatically blocked from screen reading and automation.",
-                style = MaterialTheme.typography.bodyMedium,
+                text = "Built with privacy at its core. Personal API keys remain stored strictly on your device, and sensitive banking, UPI, and password screens stay protected at all times.",
+                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
                 color = VaaniColors.Muted
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1809,7 +1816,7 @@ private fun StudioInfoTab(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Open Diagnostics & Traces →",
+                    text = "View Activity Logs →",
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = VaaniColors.Bone
                 )
