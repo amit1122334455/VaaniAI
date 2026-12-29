@@ -34,6 +34,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
+import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -265,14 +266,15 @@ class GeminiLiveClient(
                 }
                 onToolStep?.invoke(describeLiveStep(call.name, call.args))
                 val t0 = System.nanoTime()
-                val result = runCatching { toolExecutor.executeSuspend(call.name, call.args) }
-                    .getOrElse { e ->
-                        val err = JSONObject().put("ok", false).put("error", e.message ?: "tool failed")
-                        webSocket?.send(
-                            GeminiLiveProtocol.buildToolResponseMessage(call.id, call.name, err).toString()
-                        )
-                        continue
-                    }
+                val result = try {
+                    toolExecutor.executeSuspend(call.name, call.args)
+                } catch (e: Exception) {
+                    val err = JSONObject().put("ok", false).put("error", e.message ?: "tool failed")
+                    webSocket?.send(
+                        GeminiLiveProtocol.buildToolResponseMessage(call.id, call.name, err).toString()
+                    )
+                    continue
+                }
                 val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
                 traceStore?.record(
                     providerLabel = "Gemini Live",
