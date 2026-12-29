@@ -142,6 +142,8 @@ enum class AppTab(val label: String, val icon: ImageVector) {
 }
 
 private fun togglePairedTheme(current: AppThemeId): AppThemeId = when (current) {
+    AppThemeId.ATELIER_NOIR -> AppThemeId.ATELIER_PAPER
+    AppThemeId.ATELIER_PAPER -> AppThemeId.ATELIER_NOIR
     AppThemeId.AURORA_GLASS -> AppThemeId.AURORA_LIGHT
     AppThemeId.AURORA_LIGHT -> AppThemeId.AURORA_GLASS
     AppThemeId.LAVENDER_SILK -> AppThemeId.LAVENDER_DUSK
@@ -152,7 +154,7 @@ private fun togglePairedTheme(current: AppThemeId): AppThemeId = when (current) 
     AppThemeId.MATTE_EDITORIAL -> AppThemeId.IVORY_LIGHT
     AppThemeId.SAKURA_NIGHT -> AppThemeId.SAKURA_LIGHT
     AppThemeId.MIDNIGHT_OCEAN -> AppThemeId.FROST_LIGHT
-    else -> AppThemeId.AURORA_GLASS
+    else -> AppThemeId.ATELIER_NOIR
 }
 
 class MainActivity : ComponentActivity() {
@@ -197,6 +199,8 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
     val settings by vm.settings.collectAsState()
 
     var currentTab by remember { mutableStateOf(AppTab.COMPANION) }
+    var memoryInitialTab by remember { mutableIntStateOf(0) }
+    var memoryTabTrigger by remember { mutableIntStateOf(0) }
     var permRefreshKey by remember { mutableIntStateOf(0) }
     var pendingBubbleStart by remember { mutableStateOf(false) }
 
@@ -362,6 +366,8 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         notes = notes,
                         memories = memories,
                         actionTraces = actionTraces,
+                        initialTab = memoryInitialTab,
+                        initialTabTrigger = memoryTabTrigger,
                         onAddNote = vm::addManualNote,
                         onToggleNote = vm::toggleNoteDone,
                         onDeleteNote = vm::deleteNote,
@@ -423,6 +429,12 @@ fun VaaniMainShell(vm: AssistantViewModel = viewModel()) {
                         onMaxToolStepsChange = vm::setMaxToolSteps,
                         onSelectCreativity = vm::selectAiCreativity,
                         onSelectReplyLength = vm::selectReplyLength,
+                        onOpenTraces = {
+                            memoryInitialTab = 2
+                            memoryTabTrigger++
+                            currentTab = AppTab.MEMORY
+                            vm.refreshLocalData()
+                        },
                         onBubbleIdleAutoOffChange = vm::setBubbleIdleAutoOffMin
                     )
                 }
@@ -461,48 +473,48 @@ private fun VaaniFloatingDock(
 ) {
     val tabs = AppTab.entries
     val selectedIdx = tabs.indexOf(currentTab).coerceAtLeast(0)
-    val dockShape = RoundedCornerShape(30.dp)
+    val dockShape = RoundedCornerShape(28.dp)
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(62.dp)
+            .height(58.dp)
             .shadow(
-                elevation = if (VaaniColors.IsLight) 18.dp else 12.dp,
+                elevation = if (VaaniColors.IsLight) 10.dp else 6.dp,
                 shape = dockShape,
                 ambientColor = VaaniColors.CardShadow,
                 spotColor = VaaniColors.CardShadow
             )
             .clip(dockShape)
             .background(VaaniColors.GlassDock)
-            .border(1.dp, VaaniColors.BorderSubtle, dockShape)
-            .padding(5.dp)
+            .border(0.8.dp, VaaniColors.BorderSubtle, dockShape)
+            .padding(4.dp)
     ) {
         val tabWidth = maxWidth / tabs.size
         val pillOffset by animateDpAsState(
             targetValue = tabWidth * selectedIdx,
             animationSpec = spring(
-                dampingRatio = 0.78f,
-                stiffness = Spring.StiffnessMediumLow
+                dampingRatio = 0.84f,
+                stiffness = Spring.StiffnessMedium
             ),
             label = "dock_slide"
         )
 
-        // Gliding capsule highlight pill
+        // Minimal editorial capsule indicator
         Box(
             modifier = Modifier
                 .offset(x = pillOffset)
                 .width(tabWidth)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(25.dp))
+                .clip(RoundedCornerShape(24.dp))
                 .background(
-                    if (VaaniColors.IsLight) VaaniColors.DustyRedSoft
-                    else VaaniColors.DustyRed.copy(alpha = 0.20f)
+                    if (VaaniColors.IsLight) Color(0xFF141312).copy(alpha = 0.08f)
+                    else Color(0xFFF5F2EB).copy(alpha = 0.09f)
                 )
                 .border(
-                    0.8.dp,
-                    VaaniColors.DustyRed.copy(alpha = if (VaaniColors.IsLight) 0.22f else 0.32f),
-                    RoundedCornerShape(25.dp)
+                    0.7.dp,
+                    VaaniColors.BorderSubtle,
+                    RoundedCornerShape(24.dp)
                 )
         )
 
@@ -752,7 +764,7 @@ private fun CompanionTabContent(
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
-                                    VaaniColors.DustyRed.copy(alpha = if (VaaniColors.IsLight) 0.06f else 0.12f),
+                                    VaaniColors.Bone.copy(alpha = if (VaaniColors.IsLight) 0.03f else 0.045f),
                                     Color.Transparent
                                 )
                             )

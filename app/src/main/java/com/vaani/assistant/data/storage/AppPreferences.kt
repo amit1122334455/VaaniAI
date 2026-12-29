@@ -341,23 +341,25 @@ class AppPreferences(private val context: Context) {
     val hasCustomVrm: Boolean
         get() = customVrmFile.exists() && customVrmFile.length() > 1024L
 
-    // Theme & Character Customization (v12.0 defaults to flagship Aurora Glass dark theme)
+    // Theme & Character Customization (v15.0 defaults to minimal Atelier Noir studio theme)
     var appTheme: AppThemeId
         get() {
-            if (!prefs.getBoolean(KEY_MIGRATED_V12_AURORA, false)) {
+            if (!prefs.getBoolean(KEY_MIGRATED_V15_ATELIER, false)) {
                 prefs.edit()
-                    .putString(KEY_THEME, AppThemeId.AURORA_GLASS.name)
-                    .putString(KEY_BG_STYLE, BackgroundStyle.GLOW.name)
+                    .putString(KEY_THEME, AppThemeId.ATELIER_NOIR.name)
+                    .putString(KEY_BG_STYLE, BackgroundStyle.CLEAN.name)
+                    .putBoolean(KEY_MIGRATED_V15_ATELIER, true)
                     .putBoolean(KEY_MIGRATED_V12_AURORA, true)
                     .apply()
-                return AppThemeId.AURORA_GLASS
+                return AppThemeId.ATELIER_NOIR
             }
-            val raw = prefs.getString(KEY_THEME, AppThemeId.AURORA_GLASS.name)
-            return AppThemeId.entries.firstOrNull { it.name == raw } ?: AppThemeId.AURORA_GLASS
+            val raw = prefs.getString(KEY_THEME, AppThemeId.ATELIER_NOIR.name)
+            return AppThemeId.entries.firstOrNull { it.name == raw } ?: AppThemeId.ATELIER_NOIR
         }
         set(value) {
             prefs.edit()
                 .putString(KEY_THEME, value.name)
+                .putBoolean(KEY_MIGRATED_V15_ATELIER, true)
                 .putBoolean(KEY_MIGRATED_V12_AURORA, true)
                 .apply()
         }
@@ -442,6 +444,7 @@ class AppPreferences(private val context: Context) {
         private const val KEY_MIGRATED_V9_3D = "ui_v9_builtin_3d_migrated"
         private const val KEY_MIGRATED_V10_LAVENDER = "ui_v10_lavender_2d_migrated"
         private const val KEY_MIGRATED_V12_AURORA = "ui_v12_aurora_migrated"
+        private const val KEY_MIGRATED_V15_ATELIER = "ui_v15_atelier_migrated"
         private const val KEY_MIGRATED_V13_MINI_VOICE = "voice_v13_mini_migrated"
         private const val KEY_DUAL_BRAIN = "ai_dual_brain_mode"
         private const val KEY_WHISPER_STT = "voice_whisper_stt_enabled"

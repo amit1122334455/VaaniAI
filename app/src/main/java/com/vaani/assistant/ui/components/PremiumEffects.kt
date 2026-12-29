@@ -101,7 +101,7 @@ fun Modifier.studioCard(
     val shape = RoundedCornerShape(cornerRadius)
     val bg = surfaceColor ?: VaaniColors.Surface
     val border = borderColor ?: VaaniColors.BorderSubtle
-    val shadowAmt = if (VaaniColors.IsLight) elevation else elevation * 0.6f
+    val shadowAmt = if (VaaniColors.IsLight) elevation * 0.65f else elevation * 0.25f
     this
         .shadow(
             elevation = shadowAmt,
@@ -112,7 +112,7 @@ fun Modifier.studioCard(
         )
         .clip(shape)
         .background(bg)
-        .border(1.dp, border, shape)
+        .border(0.8.dp, border, shape)
 }
 
 /**
@@ -270,7 +270,7 @@ fun StudioInsetDivider(modifier: Modifier = Modifier) {
 }
 
 /**
- * Luxury frosted-glass sculptural "B" brand mark matching the app launcher icon.
+ * Minimal Atelier Studio "b." monogram mark matching the calm launcher icon.
  */
 @Composable
 fun StudioBrandMark(
@@ -278,33 +278,43 @@ fun StudioBrandMark(
     accent: Color = VaaniColors.DustyRed,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(size * 0.28f)
+    val shape = RoundedCornerShape(size * 0.30f)
+    val bg = if (VaaniColors.IsLight) Color(0xFF141312) else Color(0xFF18181D)
+    val strokeColor = Color(0xFFF5F2EB)
     Box(
         modifier = modifier
             .size(size)
-            .shadow(
-                elevation = if (VaaniColors.IsLight) 8.dp else 6.dp,
-                shape = shape,
-                ambientColor = accent.copy(alpha = 0.28f),
-                spotColor = accent.copy(alpha = 0.34f)
-            )
             .clip(shape)
-            .background(Color(0xFF060913))
-            .border(
-                width = 0.9.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(Color(0xFF22D3EE).copy(alpha = 0.55f), Color(0xFF8B5CF6).copy(alpha = 0.45f))
-                ),
-                shape = shape
-            ),
+            .background(bg)
+            .border(0.8.dp, strokeColor.copy(alpha = 0.14f), shape),
         contentAlignment = Alignment.Center
     ) {
-        Image(
-            painter = painterResource(id = R.drawable.ic_launcher_art),
-            contentDescription = "Bhumika AI Logo",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.matchParentSize()
-        )
+        Canvas(modifier = Modifier.size(size * 0.64f)) {
+            val w = this.size.width
+            val h = this.size.height
+            val sw = w * 0.16f
+            // Stem of lowercase "b"
+            drawLine(
+                color = strokeColor,
+                start = Offset(w * 0.26f, h * 0.16f),
+                end = Offset(w * 0.26f, h * 0.80f),
+                strokeWidth = sw,
+                cap = StrokeCap.Round
+            )
+            // Bowl of lowercase "b"
+            drawCircle(
+                color = strokeColor,
+                radius = w * 0.23f,
+                center = Offset(w * 0.49f, h * 0.60f),
+                style = Stroke(width = sw)
+            )
+            // Signature single coral live dot
+            drawCircle(
+                color = accent,
+                radius = w * 0.11f,
+                center = Offset(w * 0.78f, h * 0.22f)
+            )
+        }
     }
 }
 

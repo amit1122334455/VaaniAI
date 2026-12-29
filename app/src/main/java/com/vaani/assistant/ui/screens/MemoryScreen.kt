@@ -71,6 +71,8 @@ fun MemoryScreen(
     notes: List<NoteItem>,
     memories: List<MemoryFact>,
     actionTraces: List<ActionTraceEntry> = emptyList(),
+    initialTab: Int = 0,
+    initialTabTrigger: Int = 0,
     onAddNote: (String) -> Unit,
     onToggleNote: (String) -> Unit,
     onDeleteNote: (String) -> Unit,
@@ -78,7 +80,12 @@ fun MemoryScreen(
     onClearTraces: () -> Unit = {}
 ) {
     var newNote by remember { mutableStateOf("") }
-    var tabIndex by remember { mutableIntStateOf(0) } // 0 = Notes, 1 = Memory, 2 = Traces
+    var tabIndex by remember { mutableIntStateOf(initialTab) } // 0 = Notes, 1 = Memory, 2 = Traces
+    androidx.compose.runtime.LaunchedEffect(initialTabTrigger) {
+        if (initialTabTrigger > 0) {
+            tabIndex = initialTab.coerceIn(0, 2)
+        }
+    }
 
     Column(
         modifier = Modifier

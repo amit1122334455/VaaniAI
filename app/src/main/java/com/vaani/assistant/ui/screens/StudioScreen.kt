@@ -159,7 +159,8 @@ fun StudioScreen(
     onMaxToolStepsChange: (Int) -> Unit = {},
     onSelectCreativity: (AiCreativityPreset) -> Unit = {},
     onSelectReplyLength: (ReplyLengthPreset) -> Unit = {},
-    onBubbleIdleAutoOffChange: (Int) -> Unit = {}
+    onBubbleIdleAutoOffChange: (Int) -> Unit = {},
+    onOpenTraces: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var studioTab by remember { mutableIntStateOf(0) } // 0=Look, 1=Voice, 2=AI, 3=Access
@@ -210,10 +211,32 @@ fun StudioScreen(
                         color = VaaniColors.Muted
                     )
                 }
-                StudioBadge(
-                    text = if (state.appTheme.isLight) "LIGHT" else "DARK",
-                    tint = VaaniColors.DustyRed
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(VaaniColors.SurfaceElevated)
+                            .border(0.8.dp, VaaniColors.BorderSubtle, RoundedCornerShape(10.dp))
+                            .springClickable(onClick = onOpenTraces)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "Traces →",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.2.sp
+                            ),
+                            color = VaaniColors.Bone
+                        )
+                    }
+                    StudioBadge(
+                        text = if (state.appTheme.isLight) "LIGHT" else "DARK",
+                        tint = VaaniColors.DustyRed
+                    )
+                }
             }
         }
 
@@ -1223,7 +1246,7 @@ private fun StudioAiTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Optimization & Safety", badge = "v14.1", badgeTint = VaaniColors.Sage)
+        StudioSectionHeader("Optimization & Safety", badge = "v15.0", badgeTint = VaaniColors.Sage)
         Column(
             modifier = Modifier
                 .fillMaxWidth()

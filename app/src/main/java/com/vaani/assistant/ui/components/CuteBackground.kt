@@ -47,36 +47,39 @@ fun CuteAmbientBackground(
                 val h = size.height
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(accent.copy(alpha = if (isLight) 0.12f else 0.22f), Color.Transparent),
-                        center = Offset(w * 0.22f, h * 0.10f),
-                        radius = w * 0.85f
-                    ),
-                    radius = w * 0.85f,
-                    center = Offset(w * 0.22f, h * 0.10f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
                         colors = listOf(
-                            Color(0xFF8B5CF6).copy(alpha = if (isLight) 0.08f else 0.19f),
+                            accent.copy(alpha = if (isLight) 0.06f else 0.09f),
                             Color.Transparent
                         ),
-                        center = Offset(w * 0.86f, h * 0.26f),
-                        radius = w * 0.78f
-                    ),
-                    radius = w * 0.78f,
-                    center = Offset(w * 0.86f, h * 0.26f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            (if (isLight) Color(0xFF0EA5E9) else Color(0xFF6366F1)).copy(alpha = if (isLight) 0.06f else 0.12f),
-                            Color.Transparent
-                        ),
-                        center = Offset(w * 0.60f, h * 0.86f),
+                        center = Offset(w * 0.20f, h * 0.08f),
                         radius = w * 0.72f
                     ),
                     radius = w * 0.72f,
-                    center = Offset(w * 0.60f, h * 0.86f)
+                    center = Offset(w * 0.20f, h * 0.08f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            primary.copy(alpha = if (isLight) 0.04f else 0.045f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.85f, h * 0.30f),
+                        radius = w * 0.68f
+                    ),
+                    radius = w * 0.68f,
+                    center = Offset(w * 0.85f, h * 0.30f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accent.copy(alpha = if (isLight) 0.03f else 0.05f),
+                            Color.Transparent
+                        ),
+                        center = Offset(w * 0.55f, h * 0.88f),
+                        radius = w * 0.64f
+                    ),
+                    radius = w * 0.64f,
+                    center = Offset(w * 0.55f, h * 0.88f)
                 )
             }
         }
