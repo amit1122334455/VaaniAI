@@ -325,7 +325,7 @@ fun WelcomeOverlay(
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "MADE WITH AMMUCREATION",
+                    text = "MADE WITH AMMUAICREATION",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 9.5.sp,
                         letterSpacing = 2.0.sp

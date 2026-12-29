@@ -74,7 +74,7 @@ export default {
       return json({
         ok: true,
         service: "Bhumika AI Proxy",
-        creator: "Ammucreation",
+        creator: "AmmuAicreation",
         providers: available
       });
     }

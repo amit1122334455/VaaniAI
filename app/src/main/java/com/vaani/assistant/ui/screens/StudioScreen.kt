@@ -1750,7 +1750,7 @@ private fun StudioInfoTab(
             StudioBadge(text = "VERSION 18.1 • STUDIO", tint = VaaniColors.DustyRed)
             Spacer(Modifier.height(14.dp))
             Text(
-                text = "Made with Ammucreation",
+                text = "Made with AmmuAicreation",
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 0.2.sp
@@ -1775,7 +1775,7 @@ private fun StudioInfoTab(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            InfoRow("Creator", "Ammucreation")
+            InfoRow("Creator", "AmmuAicreation")
             StudioInsetDivider()
             InfoRow("Design System", "Atelier Studio")
             StudioInsetDivider()
@@ -1787,7 +1787,7 @@ private fun StudioInfoTab(
             StudioInsetDivider()
             InfoRow("Shared Access", "Personal Keys or Cloud Proxy")
             StudioInsetDivider()
-            InfoRow("Release", "v18.1.0 (build 46)")
+            InfoRow("Release", "v18.1.1 (build 47)")
         }
 
         // Privacy & Trust Card

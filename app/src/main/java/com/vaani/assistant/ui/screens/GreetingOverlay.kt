@@ -236,7 +236,7 @@ fun GreetingSplashOverlay(
                 }
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    text = "${assistantName.uppercase()}  •  AMMUCREATION",
+                    text = "${assistantName.uppercase()}  •  AMMUAICREATION",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontSize = 9.5.sp,
                         letterSpacing = 2.0.sp
