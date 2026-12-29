@@ -22,6 +22,7 @@ class GeminiLiveProtocolTest {
         assertEquals(GeminiLiveProtocol.DEFAULT_LIVE_MODEL, inner.getString("model"))
         val genCfg = inner.getJSONObject("generationConfig")
         assertEquals("AUDIO", genCfg.getJSONArray("responseModalities").getString(0))
+        assertEquals(0, genCfg.getJSONObject("thinkingConfig").getInt("thinkingBudget"))
         val voice = genCfg.getJSONObject("speechConfig")
             .getJSONObject("voiceConfig")
             .getJSONObject("prebuiltVoiceConfig")

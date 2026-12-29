@@ -41,25 +41,27 @@ object GeminiLiveProtocol {
         voiceName: String,
         systemPrompt: String,
         toolsArray: JSONArray,
-        enableTranscriptions: Boolean = true
+        enableTranscriptions: Boolean = true,
+        disableThinking: Boolean = true
     ): JSONObject {
+        val genConfig = JSONObject()
+            .put("responseModalities", JSONArray().put("AUDIO"))
+            .put(
+                "speechConfig",
+                JSONObject().put(
+                    "voiceConfig",
+                    JSONObject().put(
+                        "prebuiltVoiceConfig",
+                        JSONObject().put("voiceName", voiceName.ifBlank { "Leda" })
+                    )
+                )
+            )
+        if (disableThinking) {
+            genConfig.put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+        }
         val setup = JSONObject()
             .put("model", if (model.startsWith("models/")) model else "models/$model")
-            .put(
-                "generationConfig",
-                JSONObject()
-                    .put("responseModalities", JSONArray().put("AUDIO"))
-                    .put(
-                        "speechConfig",
-                        JSONObject().put(
-                            "voiceConfig",
-                            JSONObject().put(
-                                "prebuiltVoiceConfig",
-                                JSONObject().put("voiceName", voiceName.ifBlank { "Leda" })
-                            )
-                        )
-                    )
-            )
+            .put("generationConfig", genConfig)
             .put(
                 "systemInstruction",
                 JSONObject().put(
