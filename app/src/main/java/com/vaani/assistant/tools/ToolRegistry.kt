@@ -310,51 +310,54 @@ object ToolRegistry {
         ToolSpec(
             name = "phone_act",
             description = "FAST BATCH PHONE ENGINE: Execute 1 to 8 sequential screen steps in ONE call (tap, type, double_tap, scroll, scroll_until, key, open, wait, copy, paste). Each step is proven via live Accessibility events; stops immediately at the first failure and ALWAYS returns the fresh compact screen snapshot or delta.",
-            customOpenAiSchema = phoneActSchema(upperCase = false),
-            customGeminiSchema = phoneActSchema(upperCase = true)
+            customOpenAiSchema = phoneActSchema(upperCase = false, compact = false),
+            customGeminiSchema = phoneActSchema(upperCase = true, compact = false)
         )
     )
 
-    private fun phoneActSchema(upperCase: Boolean): JSONObject {
+    private fun phoneActSchema(upperCase: Boolean, compact: Boolean): JSONObject {
         val tObj = if (upperCase) "OBJECT" else "object"
         val tArr = if (upperCase) "ARRAY" else "array"
         val tStr = if (upperCase) "STRING" else "string"
         val tInt = if (upperCase) "INTEGER" else "integer"
         val tBool = if (upperCase) "BOOLEAN" else "boolean"
 
+        fun prop(type: String, desc: String, enumVals: List<String>? = null): JSONObject {
+            val o = JSONObject().put("type", type)
+            if (!enumVals.isNullOrEmpty()) o.put("enum", JSONArray(enumVals))
+            if (!compact) o.put("description", desc)
+            return o
+        }
+
         val stepProps = JSONObject()
-            .put("act", JSONObject().put("type", tStr).put("enum", JSONArray(listOf("tap", "type", "double_tap", "scroll", "scroll_until", "key", "open", "wait", "copy", "paste"))).put("description", "Step action."))
-            .put("element", JSONObject().put("type", tInt).put("description", "Element id from latest screen."))
-            .put("find", JSONObject().put("type", tStr).put("description", "Visible text/desc to match (auto-waits briefly if appearing)."))
-            .put("text", JSONObject().put("type", tStr).put("description", "Text to type."))
-            .put("press_send", JSONObject().put("type", tBool).put("description", "Tap Send/Post/Enter after typing."))
-            .put("direction", JSONObject().put("type", tStr).put("enum", JSONArray(listOf("down", "up", "left", "right"))).put("description", "Scroll direction."))
-            .put("until", JSONObject().put("type", tStr).put("description", "scroll_until target text to bring into view."))
-            .put("count", JSONObject().put("type", tInt).put("description", "Max scroll repeats (1-5)."))
-            .put("key", JSONObject().put("type", tStr).put("enum", JSONArray(listOf("back", "home", "recents", "notifications", "quick_settings", "screenshot"))).put("description", "System key."))
-            .put("app", JSONObject().put("type", tStr).put("description", "open: app name to launch."))
-            .put("seconds", JSONObject().put("type", tInt).put("description", "wait seconds (1-5)."))
-            .put("name", JSONObject().put("type", tStr).put("description", "copy/paste slot name."))
-            .put("x_pct", JSONObject().put("type", tInt).put("description", "double_tap horizontal percent 5-95."))
-            .put("y_pct", JSONObject().put("type", tInt).put("description", "double_tap vertical percent 5-95."))
+            .put("act", prop(tStr, "Step action.", listOf("tap", "type", "double_tap", "scroll", "scroll_until", "key", "open", "wait", "copy", "paste")))
+            .put("element", prop(tInt, "Element id from latest screen."))
+            .put("find", prop(tStr, "Visible text/desc to match (auto-waits briefly if appearing)."))
+            .put("text", prop(tStr, "Text to type."))
+            .put("press_send", prop(tBool, "Tap Send/Post/Enter after typing."))
+            .put("direction", prop(tStr, "Scroll direction.", listOf("down", "up", "left", "right")))
+            .put("until", prop(tStr, "scroll_until target text to bring into view."))
+            .put("count", prop(tInt, "Max scroll repeats (1-5)."))
+            .put("key", prop(tStr, "System key.", listOf("back", "home", "recents", "notifications", "quick_settings", "screenshot")))
+            .put("app", prop(tStr, "open: app name to launch."))
+            .put("seconds", prop(tInt, "wait seconds (1-5)."))
+            .put("name", prop(tStr, "copy/paste slot name."))
+            .put("x_pct", prop(tInt, "double_tap horizontal percent 5-95."))
+            .put("y_pct", prop(tInt, "double_tap vertical percent 5-95."))
 
         val stepSchema = JSONObject()
             .put("type", tObj)
             .put("properties", stepProps)
             .put("required", JSONArray().put("act"))
 
+        val itemsObj = JSONObject()
+            .put("type", tArr)
+            .put("items", stepSchema)
+        if (!compact) itemsObj.put("description", "Ordered list of 1-8 phone steps.")
+
         return JSONObject()
             .put("type", tObj)
-            .put(
-                "properties",
-                JSONObject().put(
-                    "steps",
-                    JSONObject()
-                        .put("type", tArr)
-                        .put("items", stepSchema)
-                        .put("description", "Ordered list of 1-8 phone steps.")
-                )
-            )
+            .put("properties", JSONObject().put("steps", itemsObj))
             .put("required", JSONArray().put("steps"))
     }
 
@@ -409,7 +412,10 @@ object ToolRegistry {
         val tools = JSONArray()
         val source = if (compact) allTools.filter { it.name in compactGroqToolNames } else allTools
         for (tool in source) {
-            val schema = tool.customOpenAiSchema ?: run {
+            val schema = when {
+                compact && tool.name == "phone_act" -> phoneActSchema(upperCase = false, compact = true)
+                tool.customOpenAiSchema != null -> tool.customOpenAiSchema
+                else -> run {
                 val properties = JSONObject()
                 val required = JSONArray()
                 for (p in tool.params) {
@@ -427,6 +433,7 @@ object ToolRegistry {
                     put("type", "object")
                     put("properties", properties)
                     if (required.length() > 0) put("required", required)
+                }
                 }
             }
             val functionObj = JSONObject().apply {

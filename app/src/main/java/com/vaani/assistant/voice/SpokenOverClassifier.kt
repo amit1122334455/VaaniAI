@@ -55,12 +55,15 @@ object SpokenOverClassifier {
         if (tokens.isEmpty()) return SpokenOverIntent.IGNORE
 
         val full = tokens.joinToString(" ")
-        val bare = tokens.filter { it !in POLITE_TOKENS }.joinToString(" ")
+        val bareTokens = tokens.filter { it !in POLITE_TOKENS }
+        val bare = bareTokens.joinToString(" ")
         val key = bare.ifEmpty { full }
 
         if (key in STOP_PHRASES || full in STOP_PHRASES) return SpokenOverIntent.STOP_ALL
         if (key in PAUSE_PHRASES || full in PAUSE_PHRASES) return SpokenOverIntent.PAUSE_SPEECH
-        if (key in BACKCHANNELS || full in BACKCHANNELS) {
+        val allBackchannel = (bareTokens.isNotEmpty() && bareTokens.all { it in BACKCHANNELS }) ||
+            key in BACKCHANNELS || full in BACKCHANNELS
+        if (allBackchannel) {
             return if (assistantAskedQuestion) SpokenOverIntent.NEW_UTTERANCE else SpokenOverIntent.IGNORE
         }
         return SpokenOverIntent.NEW_UTTERANCE
