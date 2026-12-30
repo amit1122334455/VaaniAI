@@ -28,8 +28,16 @@ object ApiKeyValidator {
                 else "Wrong key? OpenRouter key 'sk-or-...' se shuru hoti hai"
             }
             AiProvider.DEEPSEEK -> {
-                if (key.startsWith("sk-") && !key.startsWith("sk-or-")) null
-                else "Wrong key? DeepSeek key 'sk-...' se shuru hoti hai ('sk-or-' nahi)"
+                if (key.startsWith("sk-") && !key.startsWith("sk-or-") && !key.startsWith("sk-ant-")) null
+                else "Wrong key? DeepSeek key 'sk-...' se shuru hoti hai ('sk-or-'/'sk-ant-' nahi)"
+            }
+            AiProvider.OPENAI -> {
+                if (key.startsWith("sk-") && !key.startsWith("sk-or-") && !key.startsWith("sk-ant-")) null
+                else "Wrong key? OpenAI key 'sk-...' se shuru hoti hai"
+            }
+            AiProvider.ANTHROPIC -> {
+                if (key.startsWith("sk-ant-")) null
+                else "Wrong key? Claude key 'sk-ant-...' se shuru hoti hai"
             }
             AiProvider.CEREBRAS -> {
                 if (key.startsWith("csk-")) null

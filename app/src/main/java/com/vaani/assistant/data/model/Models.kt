@@ -37,6 +37,20 @@ enum class AiProvider(
         keyHint = "sk-...",
         keyConsoleUrl = "platform.deepseek.com"
     ),
+    OPENAI(
+        displayName = "OpenAI",
+        defaultModel = "gpt-4.1-mini",
+        baseUrl = "https://api.openai.com/v1/chat/completions",
+        keyHint = "sk-...",
+        keyConsoleUrl = "platform.openai.com"
+    ),
+    ANTHROPIC(
+        displayName = "Claude",
+        defaultModel = "claude-sonnet-4-5",
+        baseUrl = "https://api.anthropic.com/v1/messages",
+        keyHint = "sk-ant-...",
+        keyConsoleUrl = "console.anthropic.com"
+    ),
     CEREBRAS(
         displayName = "Cerebras",
         defaultModel = "llama-3.3-70b",

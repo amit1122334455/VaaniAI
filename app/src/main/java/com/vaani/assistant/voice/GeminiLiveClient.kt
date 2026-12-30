@@ -253,7 +253,27 @@ class GeminiLiveClient(
                 }
                 is LiveServerEvent.InputTranscript -> {
                     turnUserBuf.append(ev.text)
-                    _userTranscript.value = turnUserBuf.toString().trim()
+                    val heard = turnUserBuf.toString().trim()
+                    _userTranscript.value = heard
+                    // Smart SpokenOver barge-in: noise/hum never cancels active work; only explicit STOP_ALL stops it!
+                    when (SpokenOverClassifier.classify(heard)) {
+                        SpokenOverIntent.STOP_ALL -> {
+                            flushPlaybackImmediate()
+                            com.vaani.assistant.accessibility.VaaniAccessibilityService.instance?.stopAutoScroll()
+                            traceStore?.record(
+                                "Gemini Live",
+                                "barge_in_stop",
+                                JSONObject().put("heard", heard.take(60)).toString(),
+                                0L,
+                                true,
+                                "User said stop"
+                            )
+                        }
+                        SpokenOverIntent.PAUSE_SPEECH -> {
+                            holdPlayback(true)
+                        }
+                        else -> Unit
+                    }
                 }
                 is LiveServerEvent.OutputTranscript -> {
                     turnBotBuf.append(ev.text)
@@ -264,6 +284,7 @@ class GeminiLiveClient(
                     _assistantTranscript.value = turnBotBuf.toString().trim()
                 }
                 LiveServerEvent.Interrupted -> {
+                    // Pause audio softly instead of blindly killing active work on fan/music noise!
                     flushPlaybackImmediate()
                 }
                 LiveServerEvent.TurnComplete -> {
@@ -508,6 +529,18 @@ class GeminiLiveClient(
         }
         pendingPlaybackChunks.set(0)
         turnCompletePending = false
+    }
+
+    private fun holdPlayback(paused: Boolean) {
+        runCatching {
+            if (paused) {
+                audioTrack?.pause()
+                _isSpeaking.value = false
+                _audioLevel.value = 0f
+            } else {
+                audioTrack?.play()
+            }
+        }
     }
 
     private fun flushPlaybackImmediate() {

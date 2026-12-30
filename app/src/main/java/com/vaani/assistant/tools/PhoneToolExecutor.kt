@@ -60,10 +60,14 @@ class PhoneToolExecutor(
 ) {
     @Volatile
     private var torchEnabled: Boolean = false
+    @Volatile
+    private var lastScreenSnapshot: JSONObject? = null
+    private val taskClipboard = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     suspend fun executeSuspend(toolName: String, args: JSONObject): ToolExecutionResult {
         return when (toolName) {
             "read_screen" -> readScreen()
+            "phone_act" -> runPhoneActBatch(args)
             "tap_element" -> tapElement(
                 nodeId = if (args.has("node_id")) args.optInt("node_id") else null,
                 targetText = args.optString("target_text")
@@ -733,14 +737,165 @@ class PhoneToolExecutor(
                 "Screen Control OFF",
                 "Bhumika AI Screen Control (Accessibility) is not enabled. Ask the user to enable it in Permissions."
             )
-        val payload = svc.readScreenJson()
-        val isOk = payload.optBoolean("ok", false)
-        val count = payload.optInt("element_count", 0)
+        val full = svc.readScreenJson()
+        val isOk = full.optBoolean("ok", false)
+        val compact = if (isOk) {
+            com.vaani.assistant.accessibility.ScreenDelta.compact(full, lastScreenSnapshot).also {
+                lastScreenSnapshot = full
+            }
+        } else full
+        val count = full.optInt("element_count", 0)
         return ToolExecutionResult(
             toolName = "read_screen",
             ok = isOk,
             actionLabel = if (isOk) "Read screen ($count)" else "Screen blocked",
-            message = payload.optString("message"),
+            message = compact.optString("message"),
+            payload = compact
+        )
+    }
+
+    /**
+     * Unified v19.0 batch phone-action engine (`phone_act`):
+     * Executes up to 8 sequential steps with live event verification.
+     * Stops immediately on the first failed/blocked step and ALWAYS returns
+     * the fresh compact screen snapshot or delta so the model never wastes a round-trip.
+     */
+    private suspend fun runPhoneActBatch(args: JSONObject): ToolExecutionResult {
+        val svc = VaaniAccessibilityService.instance
+            ?: return fail("phone_act", "Screen Control OFF", "Enable Bhumika AI Screen Control in Studio → Access first.")
+        val steps = args.optJSONArray("steps")
+            ?: return fail("phone_act", "phone_act", "Missing 'steps' array.")
+        val total = steps.length().coerceAtMost(8)
+        if (total == 0) return fail("phone_act", "phone_act", "No steps provided.")
+
+        val report = JSONArray()
+        var aborted = false
+        var abortReason = ""
+        var doneCount = 0
+
+        for (i in 0 until total) {
+            val step = steps.optJSONObject(i) ?: continue
+            val act = step.optString("act").trim().lowercase()
+            val stepRes: JSONObject = when (act) {
+                "tap" -> {
+                    val elem = if (step.has("element")) step.optInt("element") else null
+                    val find = step.optString("find").trim()
+                    if (elem == null && find.isNotEmpty()) {
+                        svc.waitForElement(find, timeoutMs = 1500L)
+                    }
+                    svc.tapElement(elem, find)
+                }
+                "double_tap" -> svc.doubleTapAtPercent(step.optInt("x_pct", 50), step.optInt("y_pct", 48))
+                "type" -> {
+                    val text = step.optString("text")
+                    val elem = if (step.has("element")) step.optInt("element") else null
+                    val hint = step.optString("find").trim()
+                    if (text.isBlank()) JSONObject().put("ok", false).put("message", "Empty text.")
+                    else {
+                        if (elem == null && hint.isNotEmpty()) svc.waitForElement(hint, timeoutMs = 1200L)
+                        svc.typeText(text, elem, hint, step.optBoolean("press_send", false))
+                    }
+                }
+                "scroll" -> {
+                    val dir = step.optString("direction", "down")
+                    val count = step.optInt("count", 1).coerceIn(1, 5)
+                    var last = JSONObject().put("ok", true).put("message", "Scrolled $dir.")
+                    repeat(count) {
+                        last = svc.scrollScreen(dir)
+                        if (!last.optBoolean("ok", false)) return@repeat
+                    }
+                    last
+                }
+                "scroll_until" -> svc.scrollUntilText(
+                    targetText = step.optString("until").ifBlank { step.optString("find") },
+                    direction = step.optString("direction", "down"),
+                    maxScrolls = step.optInt("count", 5)
+                )
+                "key" -> svc.doGlobalAction(step.optString("key", "back"))
+                "open" -> {
+                    val app = step.optString("app").ifBlank { step.optString("text") }
+                    val beforeOpenMs = android.os.SystemClock.uptimeMillis()
+                    val r = openApp(app)
+                    if (r.ok) {
+                        svc.awaitSettled(beforeOpenMs, com.vaani.assistant.accessibility.ScreenSettler.Profile.NAVIGATION)
+                    }
+                    r.payload
+                }
+                "wait" -> {
+                    val sec = step.optInt("seconds", 1).coerceIn(1, 5)
+                    delay(sec * 1000L)
+                    JSONObject().put("ok", true).put("message", "Waited ${sec}s.")
+                }
+                "copy" -> {
+                    val slot = step.optString("name", "default").ifBlank { "default" }
+                    val elem = if (step.has("element")) step.optInt("element") else null
+                    val find = step.optString("find").trim()
+                    val copied = svc.readNodeText(elem, find)
+                    if (copied.isNullOrEmpty()) JSONObject().put("ok", false).put("message", "Could not read text to copy.")
+                    else {
+                        taskClipboard[slot] = copied.take(2000)
+                        JSONObject().put("ok", true).put("message", "Copied into '$slot' (${copied.length} chars).")
+                    }
+                }
+                "paste" -> {
+                    val slot = step.optString("name", "default").ifBlank { "default" }
+                    val saved = taskClipboard[slot]
+                    if (saved.isNullOrEmpty()) JSONObject().put("ok", false).put("message", "Nothing saved in '$slot'.")
+                    else {
+                        val elem = if (step.has("element")) step.optInt("element") else null
+                        val hint = step.optString("find").trim()
+                        svc.typeText(saved, elem, hint, step.optBoolean("press_send", false))
+                    }
+                }
+                else -> JSONObject().put("ok", false).put("message", "Unknown act '$act'.")
+            }
+
+            val okStep = stepRes.optBoolean("ok", false)
+            report.put(
+                JSONObject()
+                    .put("step", i + 1)
+                    .put("act", act)
+                    .put("ok", okStep)
+                    .put("verified", stepRes.optBoolean("verified", okStep))
+                    .put("message", stepRes.optString("message"))
+            )
+            if (okStep) {
+                doneCount++
+            } else {
+                aborted = true
+                abortReason = "Stopped at step ${i + 1} ($act): ${stepRes.optString("message")}"
+                break
+            }
+        }
+
+        // Always attach the settled compact screen / delta so the model never needs an extra read_screen!
+        val fullAfter = svc.readScreenJson()
+        val screenView = if (fullAfter.optBoolean("ok", false)) {
+            com.vaani.assistant.accessibility.ScreenDelta.compact(fullAfter, lastScreenSnapshot).also {
+                lastScreenSnapshot = fullAfter
+            }
+        } else fullAfter
+
+        val summary = if (aborted) {
+            "$doneCount/$total step(s) done. $abortReason"
+        } else {
+            "Completed $doneCount/$total phone step(s)."
+        }
+
+        val payload = JSONObject()
+            .put("ok", !aborted)
+            .put("completed_steps", doneCount)
+            .put("total_steps", total)
+            .put("aborted", aborted)
+            .put("steps", report)
+            .put("screen", screenView)
+            .put("message", summary)
+
+        return ToolExecutionResult(
+            toolName = "phone_act",
+            ok = !aborted,
+            actionLabel = if (!aborted) "Done ($doneCount steps)" else "Stopped ($doneCount/$total)",
+            message = summary,
             payload = payload
         )
     }

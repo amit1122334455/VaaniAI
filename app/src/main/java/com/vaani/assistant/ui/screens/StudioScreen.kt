@@ -1234,6 +1234,16 @@ private fun StudioAiTab(
                 ChipSection("DeepSeek Models (Chat = Full Tools)", dsModels, dsModels.indexOf(state.model)) {
                     onModelChange(dsModels[it])
                 }
+            } else if (state.provider == AiProvider.OPENAI) {
+                val oaiModels = listOf("gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini")
+                ChipSection("OpenAI Models (Fast Tool Calling)", oaiModels, oaiModels.indexOf(state.model)) {
+                    onModelChange(oaiModels[it])
+                }
+            } else if (state.provider == AiProvider.ANTHROPIC) {
+                val claudeModels = listOf("claude-sonnet-4-5", "claude-haiku-4-5")
+                ChipSection("Claude Models (Prompt Caching ON)", claudeModels, claudeModels.indexOf(state.model)) {
+                    onModelChange(claudeModels[it])
+                }
             } else if (state.provider == AiProvider.CEREBRAS) {
                 val cbModels = listOf("llama-3.3-70b", "llama3.1-8b", "qwen-3-32b")
                 ChipSection("Ultra-Fast Cerebras Models (1,000+ tok/s)", cbModels, cbModels.indexOf(state.model)) {
@@ -1251,7 +1261,7 @@ private fun StudioAiTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Optimization & Safety", badge = "v18.1", badgeTint = VaaniColors.Sage)
+        StudioSectionHeader("Optimization & Safety", badge = "v19.0", badgeTint = VaaniColors.Sage)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1747,7 +1757,7 @@ private fun StudioInfoTab(
                 color = VaaniColors.Bone
             )
             Spacer(Modifier.height(6.dp))
-            StudioBadge(text = "VERSION 18.1 • STUDIO", tint = VaaniColors.DustyRed)
+            StudioBadge(text = "VERSION 19.0 • PRO ENGINE", tint = VaaniColors.DustyRed)
             Spacer(Modifier.height(14.dp))
             Text(
                 text = "Made with AmmuAicreation",
@@ -1783,11 +1793,11 @@ private fun StudioInfoTab(
             StudioInsetDivider()
             InfoRow("Voice Engine", "Real-Time Native Audio")
             StudioInsetDivider()
-            InfoRow("AI Models", "Gemini • Groq • OpenRouter")
+            InfoRow("AI Models", "Gemini • Claude • OpenAI • DeepSeek • Groq")
             StudioInsetDivider()
             InfoRow("Shared Access", "Personal Keys or Cloud Proxy")
             StudioInsetDivider()
-            InfoRow("Release", "v18.1.1 (build 47)")
+            InfoRow("Release", "v19.0.0 (build 49)")
         }
 
         // Privacy & Trust Card

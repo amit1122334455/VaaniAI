@@ -72,8 +72,7 @@ class VaaniWhisperStt {
         val buf = ShortArray(1024)
         var heardSpeech = false
         var silenceMs = 0L
-        var noiseFloor = 0.010
-        var noiseSamples = 0
+        val vad = SpeechActivityDetector(sampleRate = sampleRate, initialNoiseFloor = 0.010, hangoverFrames = 3)
         val startMs = System.currentTimeMillis()
         var lastChunkMs = startMs
 
@@ -86,34 +85,26 @@ class VaaniWhisperStt {
                 if (elapsed > 9_000L) break
 
                 if (read > 0) {
-                    var sumSq = 0.0
                     val byteChunk = ByteArray(read * 2)
                     for (i in 0 until read) {
                         val s = buf[i]
-                        sumSq += s.toDouble() * s.toDouble()
                         byteChunk[i * 2] = (s.toInt() and 0xFF).toByte()
                         byteChunk[i * 2 + 1] = ((s.toInt() shr 8) and 0xFF).toByte()
                     }
                     pcmOut.write(byteChunk)
 
-                    val rms = sqrt(sumSq / read) / 32768.0
-                    val norm = ((rms * 14.0).toFloat()).coerceIn(0f, 1f)
+                    val decision = vad.analyze(buf, read, elapsed)
+                    val norm = ((decision.rms * 14.0).toFloat()).coerceIn(0f, 1f)
                     onRms(norm)
 
                     val dt = (now - lastChunkMs).coerceAtLeast(1L)
                     lastChunkMs = now
-                    // Learn ambient background noise during first ~180ms so YouTube/Reels don't hold the mic open
-                    if (elapsed < 180L && noiseSamples < 6) {
-                        noiseFloor = (noiseFloor * noiseSamples + rms) / (noiseSamples + 1)
-                        noiseSamples++
-                    }
-                    val speechThreshold = maxOf(0.024, noiseFloor * 2.2)
-                    if (rms > speechThreshold) {
+                    if (decision.isSpeech) {
                         heardSpeech = true
                         silenceMs = 0L
                     } else {
                         silenceMs += dt
-                        if (heardSpeech && silenceMs >= 550L && elapsed >= 780L) break
+                        if (heardSpeech && silenceMs >= 520L && elapsed >= 760L) break
                         if (!heardSpeech && elapsed >= 4200L) break
                     }
                 }

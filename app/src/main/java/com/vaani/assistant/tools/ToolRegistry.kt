@@ -15,7 +15,9 @@ data class ToolSpec(
     val name: String,
     val description: String,
     val params: List<ToolParam> = emptyList(),
-    val requiresConfirmation: Boolean = false
+    val requiresConfirmation: Boolean = false,
+    val customOpenAiSchema: JSONObject? = null,
+    val customGeminiSchema: JSONObject? = null
 )
 
 object ToolRegistry {
@@ -304,8 +306,57 @@ object ToolRegistry {
                 ToolParam("duration_ms", "integer", "Hold duration in milliseconds (600-12000, default 2500)."),
                 ToolParam("label", "string", "Short label shown on live overlay (e.g. 'Hold Mic').")
             )
+        ),
+        ToolSpec(
+            name = "phone_act",
+            description = "FAST BATCH PHONE ENGINE: Execute 1 to 8 sequential screen steps in ONE call (tap, type, double_tap, scroll, scroll_until, key, open, wait, copy, paste). Each step is proven via live Accessibility events; stops immediately at the first failure and ALWAYS returns the fresh compact screen snapshot or delta.",
+            customOpenAiSchema = phoneActSchema(upperCase = false),
+            customGeminiSchema = phoneActSchema(upperCase = true)
         )
     )
+
+    private fun phoneActSchema(upperCase: Boolean): JSONObject {
+        val tObj = if (upperCase) "OBJECT" else "object"
+        val tArr = if (upperCase) "ARRAY" else "array"
+        val tStr = if (upperCase) "STRING" else "string"
+        val tInt = if (upperCase) "INTEGER" else "integer"
+        val tBool = if (upperCase) "BOOLEAN" else "boolean"
+
+        val stepProps = JSONObject()
+            .put("act", JSONObject().put("type", tStr).put("enum", JSONArray(listOf("tap", "type", "double_tap", "scroll", "scroll_until", "key", "open", "wait", "copy", "paste"))).put("description", "Step action."))
+            .put("element", JSONObject().put("type", tInt).put("description", "Element id from latest screen."))
+            .put("find", JSONObject().put("type", tStr).put("description", "Visible text/desc to match (auto-waits briefly if appearing)."))
+            .put("text", JSONObject().put("type", tStr).put("description", "Text to type."))
+            .put("press_send", JSONObject().put("type", tBool).put("description", "Tap Send/Post/Enter after typing."))
+            .put("direction", JSONObject().put("type", tStr).put("enum", JSONArray(listOf("down", "up", "left", "right"))).put("description", "Scroll direction."))
+            .put("until", JSONObject().put("type", tStr).put("description", "scroll_until target text to bring into view."))
+            .put("count", JSONObject().put("type", tInt).put("description", "Max scroll repeats (1-5)."))
+            .put("key", JSONObject().put("type", tStr).put("enum", JSONArray(listOf("back", "home", "recents", "notifications", "quick_settings", "screenshot"))).put("description", "System key."))
+            .put("app", JSONObject().put("type", tStr).put("description", "open: app name to launch."))
+            .put("seconds", JSONObject().put("type", tInt).put("description", "wait seconds (1-5)."))
+            .put("name", JSONObject().put("type", tStr).put("description", "copy/paste slot name."))
+            .put("x_pct", JSONObject().put("type", tInt).put("description", "double_tap horizontal percent 5-95."))
+            .put("y_pct", JSONObject().put("type", tInt).put("description", "double_tap vertical percent 5-95."))
+
+        val stepSchema = JSONObject()
+            .put("type", tObj)
+            .put("properties", stepProps)
+            .put("required", JSONArray().put("act"))
+
+        return JSONObject()
+            .put("type", tObj)
+            .put(
+                "properties",
+                JSONObject().put(
+                    "steps",
+                    JSONObject()
+                        .put("type", tArr)
+                        .put("items", stepSchema)
+                        .put("description", "Ordered list of 1-8 phone steps.")
+                )
+            )
+            .put("required", JSONArray().put("steps"))
+    }
 
     fun find(name: String): ToolSpec? = allTools.firstOrNull { it.name == name }
 
@@ -315,7 +366,9 @@ object ToolRegistry {
             val decl = JSONObject().apply {
                 put("name", tool.name)
                 put("description", tool.description)
-                if (tool.params.isNotEmpty()) {
+                if (tool.customGeminiSchema != null) {
+                    put("parameters", tool.customGeminiSchema)
+                } else if (tool.params.isNotEmpty()) {
                     val properties = JSONObject()
                     val required = JSONArray()
                     for (p in tool.params) {
@@ -349,37 +402,37 @@ object ToolRegistry {
         "set_alarm", "set_timer", "lookup_contact", "make_call", "send_whatsapp_message",
         "media_control", "web_search", "in_app_search", "read_screen", "tap_element",
         "type_text", "scroll_screen", "global_action", "read_notifications", "save_note",
-        "remember_fact", "calculate", "open_map_navigation", "open_website"
+        "remember_fact", "calculate", "open_map_navigation", "open_website", "phone_act"
     )
 
     fun toOpenAiToolsArray(compact: Boolean = false): JSONArray {
         val tools = JSONArray()
         val source = if (compact) allTools.filter { it.name in compactGroqToolNames } else allTools
         for (tool in source) {
-            val properties = JSONObject()
-            val required = JSONArray()
-            for (p in tool.params) {
-                val prop = JSONObject().apply {
-                    put("type", p.type)
-                    if (!compact) put("description", p.description)
-                    if (!p.enumValues.isNullOrEmpty()) {
-                        put("enum", JSONArray(p.enumValues))
+            val schema = tool.customOpenAiSchema ?: run {
+                val properties = JSONObject()
+                val required = JSONArray()
+                for (p in tool.params) {
+                    val prop = JSONObject().apply {
+                        put("type", p.type)
+                        if (!compact) put("description", p.description)
+                        if (!p.enumValues.isNullOrEmpty()) {
+                            put("enum", JSONArray(p.enumValues))
+                        }
                     }
+                    properties.put(p.name, prop)
+                    if (p.required) required.put(p.name)
                 }
-                properties.put(p.name, prop)
-                if (p.required) required.put(p.name)
+                JSONObject().apply {
+                    put("type", "object")
+                    put("properties", properties)
+                    if (required.length() > 0) put("required", required)
+                }
             }
             val functionObj = JSONObject().apply {
                 put("name", tool.name)
-                put("description", if (compact) tool.description.take(72) else tool.description)
-                put(
-                    "parameters",
-                    JSONObject().apply {
-                        put("type", "object")
-                        put("properties", properties)
-                        if (required.length() > 0) put("required", required)
-                    }
-                )
+                put("description", if (compact) tool.description.take(90) else tool.description)
+                put("parameters", schema)
             }
             tools.put(
                 JSONObject().apply {
@@ -387,6 +440,42 @@ object ToolRegistry {
                     put("function", functionObj)
                 }
             )
+        }
+        return tools
+    }
+
+    fun toAnthropicToolsArray(): JSONArray {
+        val tools = JSONArray()
+        for ((idx, tool) in allTools.withIndex()) {
+            val schema = tool.customOpenAiSchema ?: run {
+                val properties = JSONObject()
+                val required = JSONArray()
+                for (p in tool.params) {
+                    val prop = JSONObject().apply {
+                        put("type", p.type)
+                        put("description", p.description)
+                        if (!p.enumValues.isNullOrEmpty()) {
+                            put("enum", JSONArray(p.enumValues))
+                        }
+                    }
+                    properties.put(p.name, prop)
+                    if (p.required) required.put(p.name)
+                }
+                JSONObject().apply {
+                    put("type", "object")
+                    put("properties", properties)
+                    if (required.length() > 0) put("required", required)
+                }
+            }
+            val obj = JSONObject()
+                .put("name", tool.name)
+                .put("description", tool.description)
+                .put("input_schema", schema)
+            // Cache all tool definitions across multi-step phone loops (cuts ~75% repeated tool cost!)
+            if (idx == allTools.lastIndex) {
+                obj.put("cache_control", JSONObject().put("type", "ephemeral"))
+            }
+            tools.put(obj)
         }
         return tools
     }

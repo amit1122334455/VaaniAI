@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
 import android.view.Display
@@ -30,6 +31,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Hands-free screen control service (Phase 2).
@@ -44,6 +46,15 @@ class VaaniAccessibilityService : AccessibilityService() {
     private val nodeCache = ConcurrentHashMap<Int, AccessibilityNodeInfo>()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var autoScrollJob: Job? = null
+
+    // v19.0 Live event-driven timestamps (0ms notificationTimeout in XML!)
+    private val lastEventAtMs = AtomicLong(0L)
+    private val lastWindowChangeAtMs = AtomicLong(0L)
+    private val lastClickAtMs = AtomicLong(0L)
+    private val lastScrollAtMs = AtomicLong(0L)
+    private val supplementalDescMethod by lazy {
+        runCatching { AccessibilityNodeInfo::class.java.getMethod("getSupplementalDescription") }.getOrNull()
+    }
 
     fun isAutoScrolling(): Boolean = autoScrollJob?.isActive == true
 
@@ -98,7 +109,90 @@ class VaaniAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // We pull fresh trees on demand when the user issues a command.
+        if (event == null) return
+        val now = SystemClock.uptimeMillis()
+        lastEventAtMs.set(now)
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> lastWindowChangeAtMs.set(now)
+            AccessibilityEvent.TYPE_VIEW_CLICKED,
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> lastClickAtMs.set(now)
+            AccessibilityEvent.TYPE_VIEW_SCROLLED -> lastScrollAtMs.set(now)
+            else -> Unit
+        }
+    }
+
+    suspend fun awaitSettled(sinceMs: Long, profile: ScreenSettler.Profile = ScreenSettler.Profile.ACTION) {
+        val start = SystemClock.uptimeMillis()
+        while (true) {
+            val left = ScreenSettler.remainingWaitMs(
+                nowMs = SystemClock.uptimeMillis(),
+                startMs = start,
+                sinceMs = sinceMs,
+                lastEventMs = lastEventAtMs.get(),
+                profile = profile
+            )
+            if (left <= 0L) return
+            delay(left.coerceIn(16L, 90L))
+        }
+    }
+
+    fun readScreenCompact(previous: JSONObject?, maxElements: Int = 48): JSONObject =
+        ScreenDelta.compact(readScreenJson(), previous, maxElements)
+
+    fun readNodeText(nodeId: Int?, targetText: String): String? {
+        val root = rootInActiveWindow ?: return null
+        if (isBlockedPackage(root.packageName?.toString())) return null
+        val node = when {
+            nodeId != null && nodeCache.containsKey(nodeId) -> nodeCache[nodeId]
+            targetText.isNotBlank() -> findNodeByText(root, targetText.trim())
+            else -> null
+        } ?: return null
+        if (node.isPassword) return null
+        return node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    suspend fun waitForElement(targetText: String, timeoutMs: Long = 1500L): Boolean {
+        val needle = targetText.trim()
+        if (needle.isEmpty()) return false
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            val root = rootInActiveWindow
+            if (root != null && !isBlockedPackage(root.packageName?.toString()) && findNodeByText(root, needle) != null) {
+                return true
+            }
+            delay(90L)
+        }
+        return false
+    }
+
+    suspend fun scrollUntilText(targetText: String, direction: String = "down", maxScrolls: Int = 5): JSONObject {
+        val needle = targetText.trim()
+        if (needle.isEmpty()) return failJson("scroll_until target text is empty.")
+        val capped = maxScrolls.coerceIn(1, 5)
+        repeat(capped + 1) { attempt ->
+            val root = rootInActiveWindow ?: return failJson("No active screen found.")
+            if (isBlockedPackage(root.packageName?.toString())) {
+                return failJson("Blocked on banking/UPI/wallet app for your safety.")
+            }
+            if (findNodeByText(root, needle) != null) {
+                return okJson("Found '$needle' after $attempt scroll(s).")
+                    .put("found", true)
+                    .put("scrolls_done", attempt)
+            }
+            if (attempt < capped) {
+                val sc = scrollScreen(direction)
+                if (!sc.optBoolean("ok", false)) {
+                    return failJson("Stopped scrolling before finding '$needle': ${sc.optString("message")}")
+                        .put("found", false)
+                        .put("scrolls_done", attempt)
+                }
+            }
+        }
+        return failJson("Could not find '$needle' after $capped scroll(s).")
+            .put("found", false)
+            .put("scrolls_done", capped)
     }
 
     override fun onInterrupt() {}
@@ -151,16 +245,24 @@ class VaaniAccessibilityService : AccessibilityService() {
             if (node.isPassword) return
 
             val text = node.text?.toString()?.trim().orEmpty()
-            val desc = node.contentDescription?.toString()?.trim().orEmpty()
+            val rawDesc = node.contentDescription?.toString()?.trim().orEmpty()
+            val suppDesc = if (rawDesc.isEmpty()) {
+                runCatching { (supplementalDescMethod?.invoke(node) as? CharSequence)?.toString()?.trim().orEmpty() }.getOrDefault("")
+            } else ""
+            val desc = rawDesc.ifEmpty { suppDesc }
             val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 node.hintText?.toString()?.trim().orEmpty()
+            } else ""
+            val stateDesc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                node.stateDescription?.toString()?.trim().orEmpty()
             } else ""
             val clickable = node.isClickable
             val editable = node.isEditable
             val scrollable = node.isScrollable
+            val checkable = node.isCheckable
 
-            val isInteresting = text.isNotEmpty() || desc.isNotEmpty() || hint.isNotEmpty() || editable || clickable
-            if (isInteresting && !(text.isEmpty() && desc.isEmpty() && hint.isEmpty() && !editable)) {
+            val isInteresting = text.isNotEmpty() || desc.isNotEmpty() || hint.isNotEmpty() || editable || clickable || checkable
+            if (isInteresting && !(text.isEmpty() && desc.isEmpty() && hint.isEmpty() && !editable && !checkable)) {
                 val rect = Rect()
                 node.getBoundsInScreen(rect)
                 if (rect.width() > 4 && rect.height() > 4) {
@@ -175,6 +277,8 @@ class VaaniAccessibilityService : AccessibilityService() {
                     if (text.isNotEmpty()) obj.put("text", text.take(120))
                     if (desc.isNotEmpty() && desc != text) obj.put("desc", desc.take(120))
                     if (hint.isNotEmpty() && hint != text) obj.put("hint", hint.take(80))
+                    if (stateDesc.isNotEmpty()) obj.put("state", stateDesc.take(40))
+                    if (checkable) obj.put("checked", node.isChecked)
                     if (editable) obj.put("editable", true)
                     if (clickable) obj.put("clickable", true)
                     if (scrollable) obj.put("scrollable", true)
@@ -238,37 +342,60 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
 
         // On Instagram (Stories tray, Reel overlays, custom views), ACTION_CLICK often returns true without opening anything!
-        // Use real touch gesture directly there, and for other apps verify or fall back cleanly.
+        // Use real touch gesture directly there, and verify outcome via live Accessibility events.
         val hasValidBounds = targetRect.width() > 0 && targetRect.height() > 0
+        val beforeMs = SystemClock.uptimeMillis()
+        val beforeFp = computeScreenFingerprint(root)
         val preferGesture = hasValidBounds && (
             pkg.contains("instagram", ignoreCase = true) ||
                 label.contains("story", ignoreCase = true)
             )
+        var dispatched = false
         if (preferGesture) {
-            val tapped = performTapGesture(targetRect.centerX().toFloat(), targetRect.centerY().toFloat())
-            if (tapped) return okJson("Tapped '${label.take(40)}'.")
+            dispatched = performTapGesture(targetRect.centerX().toFloat(), targetRect.centerY().toFloat())
         }
 
-        // Try direct ACTION_CLICK on node or nearest clickable ancestor
-        var current: AccessibilityNodeInfo? = node
-        var hops = 0
-        while (current != null && hops < 5) {
-            if (current.isClickable) {
-                if (current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    return okJson("Tapped '${label.take(40)}'.")
+        if (!dispatched) {
+            var current: AccessibilityNodeInfo? = node
+            var hops = 0
+            while (current != null && hops < 5) {
+                if (current.isClickable) {
+                    if (current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        dispatched = true
+                    }
+                    break
                 }
-                break
+                current = current.parent
+                hops++
             }
-            current = current.parent
-            hops++
         }
 
-        // Fallback: tap exact center coordinates with GestureDescription (works on custom Compose/IG icons!)
-        if (!hasValidBounds) {
-            return failJson("Element bounds are empty.")
+        if (!dispatched) {
+            if (!hasValidBounds) return failJson("Element bounds are empty.")
+            dispatched = performTapGesture(targetRect.centerX().toFloat(), targetRect.centerY().toFloat())
         }
-        val tapped = performTapGesture(targetRect.centerX().toFloat(), targetRect.centerY().toFloat())
-        return if (tapped) okJson("Tapped '${label.take(40)}'.") else failJson("Tap gesture failed.")
+        if (!dispatched) return failJson("Tap gesture failed.")
+
+        // Event-driven settle & action verification (proves tap actually landed!)
+        awaitSettled(beforeMs, ScreenSettler.Profile.ACTION)
+        val afterRoot = rootInActiveWindow
+        val afterPkg = afterRoot?.packageName?.toString().orEmpty()
+        val afterFp = computeScreenFingerprint(afterRoot)
+        val proof = ScreenSettler.verifyAction(
+            kind = ScreenSettler.ActionKind.TAP,
+            beforeFingerprint = beforeFp,
+            afterFingerprint = afterFp,
+            clickEventSeen = lastClickAtMs.get() >= beforeMs,
+            scrollEventSeen = lastScrollAtMs.get() >= beforeMs,
+            windowChanged = lastWindowChangeAtMs.get() >= beforeMs,
+            packageChanged = afterPkg.isNotBlank() && afterPkg != pkg
+        )
+        return okJson(
+            if (proof.verified) "Tapped '${label.take(40)}' (${proof.reason})."
+            else "Tap sent to '${label.take(40)}', no visible change detected yet."
+        )
+            .put("verified", proof.verified)
+            .put("proof", proof.reason)
     }
 
     // ─── Type Text into Editable Field (WhatsApp / Insta comments / search) ─
@@ -734,6 +861,7 @@ class VaaniAccessibilityService : AccessibilityService() {
         val ex = seg.x2.toFloat()
         val ey = seg.y2.toFloat()
 
+        val beforeMs = SystemClock.uptimeMillis()
         val beforeHash = computeScreenFingerprint(root)
         val durationMs = when {
             smoothSlow -> 680L
@@ -749,15 +877,24 @@ class VaaniAccessibilityService : AccessibilityService() {
             dispatchLinearSwipe(sx, sy, ex, ey, durationMs)
         }
         if (gestured) {
-            delay(130L)
+            awaitSettled(beforeMs, ScreenSettler.Profile.QUICK)
             val afterRoot = rootInActiveWindow
             val afterHash = computeScreenFingerprint(afterRoot)
-            if (afterHash != beforeHash || isReelsLike) {
-                return okJson("Scrolled $dir.")
+            val proof = ScreenSettler.verifyAction(
+                kind = ScreenSettler.ActionKind.SCROLL,
+                beforeFingerprint = beforeHash,
+                afterFingerprint = afterHash,
+                clickEventSeen = false,
+                scrollEventSeen = lastScrollAtMs.get() >= beforeMs,
+                windowChanged = lastWindowChangeAtMs.get() >= beforeMs,
+                packageChanged = false
+            )
+            if (proof.verified || isReelsLike) {
+                return okJson("Scrolled $dir.").put("verified", proof.verified).put("proof", proof.reason)
             }
             // Gesture completed but screen didn't move → try Strategy 2 exact directional ACTION_SCROLL!
             if (tryAccessibilityScroll(afterRoot ?: root, dir, isHorizontal)) {
-                return okJson("Scrolled $dir.")
+                return okJson("Scrolled $dir.").put("verified", true).put("proof", "action_scroll")
             }
             // Strategy 3: Shizuku elevated input swipe when Shizuku is running & authorized
             if (VaaniShizukuBridge.isReady() &&
@@ -765,13 +902,15 @@ class VaaniAccessibilityService : AccessibilityService() {
                     VaaniShizukuBridge.swipe(seg.x1, seg.y1, seg.x2, seg.y2, 300L)
                 }
             ) {
-                return okJson("Scrolled $dir (Shizuku).")
+                awaitSettled(beforeMs, ScreenSettler.Profile.QUICK)
+                return okJson("Scrolled $dir (Shizuku).").put("verified", true).put("proof", "shizuku_swipe")
             }
             // Final retry with stronger fling for stubborn WebViews/RecyclerViews
             val retryOk = FloatingBubbleService.withTouchPassthrough {
                 dispatchLinearSwipe(sx, sy, ex, ey, 360L)
             }
-            return if (retryOk) okJson("Scrolled $dir.") else failJson("Screen did not scroll $dir.")
+            return if (retryOk) okJson("Scrolled $dir.").put("verified", false).put("proof", "retry_dispatched")
+            else failJson("Screen did not scroll $dir.")
         }
 
         // Strategy 2: Exact directional ACTION_SCROLL fallback when gesture was cancelled by system

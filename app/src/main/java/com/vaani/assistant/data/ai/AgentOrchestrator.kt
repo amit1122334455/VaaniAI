@@ -193,6 +193,7 @@ class AgentOrchestrator(
                 provider == AiProvider.GEMINI -> runGeminiWithFallback(safeInput, history, apiKey, model, onStepUpdate, quietMode)
                 provider == AiProvider.GROQ -> runGroqWithFallback(safeInput, history, apiKey, model, onStepUpdate, quietMode)
                 provider == AiProvider.OPENROUTER -> runOpenRouterWithFallback(safeInput, history, apiKey, model, onStepUpdate, quietMode)
+                provider == AiProvider.ANTHROPIC -> runAnthropicLoop(safeInput, history, apiKey, model, onStepUpdate, quietMode)
                 else -> runOpenAiLoop(provider, safeInput, history, apiKey, model, onStepUpdate, quietMode)
             }
         } catch (e: IOException) {
@@ -419,6 +420,8 @@ class AgentOrchestrator(
             AiProvider.OPENROUTER,
             AiProvider.GEMINI,
             AiProvider.GROQ,
+            AiProvider.OPENAI,
+            AiProvider.ANTHROPIC,
             AiProvider.CEREBRAS,
             AiProvider.DEEPSEEK,
             AiProvider.MISTRAL,
@@ -440,6 +443,7 @@ class AgentOrchestrator(
                     AiProvider.GROQ -> runGroqWithFallback(userText, history, altKey, altModel, onStepUpdate, quietMode)
                     AiProvider.GEMINI -> runGeminiWithFallback(userText, history, altKey, altModel, onStepUpdate, quietMode)
                     AiProvider.OPENROUTER -> runOpenRouterWithFallback(userText, history, altKey, altModel, onStepUpdate, quietMode)
+                    AiProvider.ANTHROPIC -> runAnthropicLoop(userText, history, altKey, altModel, onStepUpdate, quietMode)
                     else -> runOpenAiLoop(alt, userText, history, altKey, altModel, onStepUpdate, quietMode)
                 }
             }.getOrElse { e ->
@@ -485,7 +489,7 @@ class AgentOrchestrator(
         val nick = preferences.pickNickname()
         return "You are $assistantName, a fast, sweet Android voice assistant${if (userName.isNotBlank()) " for $userName" else ""}. " +
             "Call user \"$nick\". $lang Keep reply to 1 short sentence. Start final reply with [happy]/[shy]/[laugh]/[playful]/[sad]/[calm]. " +
-            "Use tools for real Android actions (lookup_contact before make_call/send_whatsapp_message; read_screen before tap_element/type_text).$q"
+            "Use tools for real Android actions (prefer phone_act to batch 2-8 screen steps in 1 call; lookup_contact before make_call/send_whatsapp_message).$q"
     }
 
     private fun buildSystemPrompt(quietMode: Boolean = false): String {
@@ -573,6 +577,7 @@ Rules:
     • If the user says "Instagram khol ke like / comment / scroll karo": call `open_app("Instagram")`, then `read_screen` / `look_at_screen` → `double_tap_screen` / `type_text` / `scroll_screen`!
     • Whenever `read_screen` misses an unlabeled icon, 3-dot menu (`⋮`), video play button, or WhatsApp mic — call `look_at_screen`! It draws numbered Set-of-Marks badges (`[1]`, `[2]`, `[3]`...) on every clickable element. Prefer `tap_element(node_id=N)` using the exact visible badge number!
     • To search inside the currently open app (YouTube, Flipkart, Instagram, Amazon, Chrome, WhatsApp), call `in_app_search(query)` directly in 1 step with ONLY the clean query (never include "kholo" or "search bar mein jao"!).
+    • FAST BATCH ENGINE (`phone_act`): When a phone task needs 2+ screen steps (e.g. open app → tap → type → scroll_until → copy/paste), batch them in ONE `phone_act(steps=[...])` call! Each step is event-verified; on any failure it stops automatically and returns the fresh screen/delta so you don't need an extra `read_screen` call.
     • SELF-VERIFY LOOP: after every critical `tap_element`, `type_text`, or `in_app_search`, verify the tool response/screen changed before saying 'Done'. If an action returned ok=false or did not change the screen, retry ONCE with `look_at_screen` + `tap_element(node_id=N)` or `tap_at_percent`.
     • Keep executing step-by-step until the FULL task is done, then reply with 1 word 'Done' in quiet mode!
 - Be honest about real limits: you NEVER touch OTP/password fields, lock screens, or banking/UPI/wallet apps.$memoryBlock
@@ -740,6 +745,142 @@ Rules:
         } else {
             "Task complete ho gaya."
         }
+        return AgentResponse(fallback, actions)
+    }
+
+    // ─── Anthropic Claude Messages Loop (with Prompt Caching!) ──────────
+
+    private suspend fun runAnthropicLoop(
+        userText: String,
+        history: List<ChatMessage>,
+        apiKey: String,
+        model: String,
+        onStepUpdate: ((String) -> Unit)? = null,
+        quietMode: Boolean = false
+    ): AgentResponse {
+        val messages = JSONArray()
+        val histLimit = if (preferences.ecoPerformanceMode) 3 else 6
+        val scrubOn = preferences.privacyShieldEnabled
+        for (msg in history.filter { !it.isError && it.text.isNotBlank() }.takeLast(histLimit)) {
+            val safeHist = if (scrubOn) PrivacyScrubber.scrub(msg.text) else msg.text
+            messages.put(
+                JSONObject()
+                    .put("role", if (msg.role == MessageRole.USER) "user" else "assistant")
+                    .put("content", safeHist)
+            )
+        }
+        messages.put(JSONObject().put("role", "user").put("content", userText))
+
+        val actions = mutableListOf<ToolActionRecord>()
+        val toolsArray = ToolRegistry.toAnthropicToolsArray()
+        val systemBlocks = JSONArray().put(
+            JSONObject()
+                .put("type", "text")
+                .put("text", buildSystemPrompt(quietMode))
+                .put("cache_control", JSONObject().put("type", "ephemeral"))
+        )
+        val headers = mapOf(
+            "x-api-key" to apiKey,
+            "anthropic-version" to "2023-06-01"
+        )
+        val maxTokens = if (preferences.ecoPerformanceMode) 1024 else 1536
+
+        repeat(preferences.maxToolSteps) {
+            val bodyJson = JSONObject()
+                .put("model", model)
+                .put("max_tokens", maxTokens)
+                .put("system", systemBlocks)
+                .put("tools", toolsArray)
+                .put("messages", messages)
+
+            val responseJson = postJson(AiProvider.ANTHROPIC.baseUrl, bodyJson, headers)
+            val content = responseJson.optJSONArray("content")
+                ?: throw IllegalStateException(extractApiError(responseJson))
+
+            messages.put(JSONObject().put("role", "assistant").put("content", content))
+
+            val toolUses = mutableListOf<Triple<String, String, JSONObject>>()
+            val textParts = mutableListOf<String>()
+            for (i in 0 until content.length()) {
+                val block = content.optJSONObject(i) ?: continue
+                when (block.optString("type")) {
+                    "text" -> block.optString("text").trim().takeIf { it.isNotEmpty() }?.let { textParts.add(it) }
+                    "tool_use" -> {
+                        val id = block.optString("id")
+                        val name = block.optString("name")
+                        val input = block.optJSONObject("input") ?: JSONObject()
+                        if (id.isNotBlank() && name.isNotBlank()) toolUses.add(Triple(id, name, input))
+                    }
+                }
+            }
+
+            if (toolUses.isEmpty()) {
+                val finalText = textParts.joinToString("\n").ifBlank {
+                    if (actions.isNotEmpty()) actions.joinToString(", ") { it.detail } else "Done."
+                }
+                return AgentResponse(finalText, actions)
+            }
+
+            val toolResults = JSONArray()
+            for ((id, name, args) in toolUses) {
+                val spec = ToolRegistry.find(name)
+                if (spec?.requiresConfirmation == true && preferences.confirmSensitiveActions) {
+                    val (title, desc) = toolExecutor.describeConfirmation(name, args)
+                    return AgentResponse(
+                        reply = "$title\nConfirm karne ke liye neeche button dabao.",
+                        actions = actions,
+                        pendingConfirmation = PendingConfirmation(
+                            toolName = name,
+                            title = title,
+                            description = desc,
+                            argumentsJson = args.toString()
+                        )
+                    )
+                }
+
+                emitStep(onStepUpdate, describeToolStep(name, args))
+                val t0 = System.nanoTime()
+                val result = toolExecutor.executeSuspend(name, args)
+                val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+                traceStore?.record(
+                    providerLabel = AiProvider.ANTHROPIC.displayName,
+                    toolName = name,
+                    argsJson = args.toString(),
+                    latencyMs = elapsedMs,
+                    success = result.ok,
+                    detail = result.message
+                )
+                actions.add(result.toActionRecord())
+                val safeText = if (scrubOn) PrivacyScrubber.scrub(result.payload.toString()) else result.payload.toString()
+                val trContent = if (result.visionImageBase64 != null) {
+                    JSONArray()
+                        .put(JSONObject().put("type", "text").put("text", safeText))
+                        .put(
+                            JSONObject()
+                                .put("type", "image")
+                                .put(
+                                    "source",
+                                    JSONObject()
+                                        .put("type", "base64")
+                                        .put("media_type", "image/jpeg")
+                                        .put("data", result.visionImageBase64)
+                                )
+                        )
+                } else {
+                    safeText
+                }
+                toolResults.put(
+                    JSONObject()
+                        .put("type", "tool_result")
+                        .put("tool_use_id", id)
+                        .put("content", trContent)
+                        .put("is_error", !result.ok)
+                )
+            }
+            messages.put(JSONObject().put("role", "user").put("content", toolResults))
+        }
+
+        val fallback = if (actions.isNotEmpty()) actions.joinToString(". ") { it.detail } else "Task complete ho gaya."
         return AgentResponse(fallback, actions)
     }
 
@@ -930,6 +1071,10 @@ Rules:
 
     private fun describeToolStep(name: String, args: JSONObject): String = when (name) {
         "open_app" -> "Opening ${args.optString("app_name")}…"
+        "phone_act" -> {
+            val count = args.optJSONArray("steps")?.length() ?: 1
+            "Running $count phone step(s)…"
+        }
         "read_screen" -> "Reading screen…"
         "tap_element" -> "Tapping '${args.optString("target_text").ifBlank { "button" }.take(20)}'…"
         "double_tap_screen", "instagram_like_post" -> "Liking post…"
