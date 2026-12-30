@@ -17,6 +17,38 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Cache stable debug keystore (prevents update signature conflicts)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: bhumika-stable-debug-keystore-v1
+
+      - name: Restore permanent signing keystore (if configured in Secrets)
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/vaani-stable.jks"
+            echo "VAANI_KEYSTORE_PATH=$RUNNER_TEMP/vaani-stable.jks" >> "$GITHUB_ENV"
+            echo "VAANI_KEYSTORE_PASS=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "VAANI_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "VAANI_KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
+            echo "Using permanent secret keystore."
+          else
+            mkdir -p ~/.android
+            if [ ! -f ~/.android/debug.keystore ]; then
+              keytool -genkeypair -v \
+                -keystore ~/.android/debug.keystore \
+                -storepass android -alias androiddebugkey -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+            echo "Using cached stable debug keystore."
+          fi
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:

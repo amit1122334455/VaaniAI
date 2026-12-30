@@ -183,4 +183,17 @@ class ProEngineV19Test {
         assertTrue(bridge.isPureAscii("Hello Bhumika 123!"))
         assertFalse(bridge.isPureAscii("नमस्ते भूमिका"))
     }
+
+    @Test
+    fun geminiAudioSttPayloadEncodesWavAndHindiVocabulary() {
+        val wav = ByteArray(64) { 1 }
+        val payload = com.vaani.assistant.voice.GeminiAudioStt.buildRequestPayload(wav, "hi-IN")
+        val parts = payload.getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
+        val prompt = parts.getJSONObject(0).getString("text")
+        val inline = parts.getJSONObject(1).getJSONObject("inlineData")
+        assertTrue(prompt.contains("Hindi"))
+        assertTrue(prompt.contains("Bhumika"))
+        assertEquals("audio/wav", inline.getString("mimeType"))
+        assertTrue(inline.getString("data").isNotEmpty())
+    }
 }

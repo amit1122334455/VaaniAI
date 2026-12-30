@@ -12,11 +12,37 @@ android {
         applicationId = "com.vaani.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 50
-        versionName = "19.1.0"
+        versionCode = 51
+        versionName = "19.2.0"
+
+        // Slim modern-phone build (keeps full-speed Silero VAD v6 arm64-v8a; cuts ~56 MB dead ABIs!)
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
 
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    val stableKsPath = System.getenv("VAANI_KEYSTORE_PATH")
+    val stableKsPass = System.getenv("VAANI_KEYSTORE_PASS")
+    val stableKeyAlias = System.getenv("VAANI_KEY_ALIAS")
+    val stableKeyPass = System.getenv("VAANI_KEY_PASS")
+    val hasStableKeystore = !stableKsPath.isNullOrBlank() &&
+        file(stableKsPath).exists() &&
+        !stableKsPass.isNullOrBlank() &&
+        !stableKeyAlias.isNullOrBlank() &&
+        !stableKeyPass.isNullOrBlank()
+
+    signingConfigs {
+        if (hasStableKeystore) {
+            create("stable") {
+                storeFile = file(stableKsPath!!)
+                storePassword = stableKsPass
+                keyAlias = stableKeyAlias
+                keyPassword = stableKeyPass
+            }
         }
     }
 
@@ -24,6 +50,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasStableKeystore) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -31,6 +60,9 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
+            if (hasStableKeystore) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
         }
     }
 

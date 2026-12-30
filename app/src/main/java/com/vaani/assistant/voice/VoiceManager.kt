@@ -35,6 +35,7 @@ class VoiceManager(
     private var currentLanguageCode = "hi-IN"
     private val expressiveEngine = ExpressiveVoiceEngine(context, preferences)
     private val whisperStt = VaaniWhisperStt()
+    private val geminiAudioStt = GeminiAudioStt()
     private val sttScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var whisperJob: Job? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -121,11 +122,17 @@ class VoiceManager(
         stopSpeaking()
         whisperJob?.cancel()
         whisperStt.cancel()
+        geminiAudioStt.cancel()
 
         val groqKey = preferences.getApiKey(AiProvider.GROQ)
-        if (preferences.whisperSttEnabled && groqKey.isNotBlank()) {
+        val geminiKey = preferences.getApiKey(AiProvider.GEMINI)
+        // 3-Tier Accuracy-First Hindi STT Cascade:
+        //   Tier 1: Groq Whisper v3 Turbo + Silero VAD v6 + Hindi vocab prompt
+        //   Tier 2: Gemini Audio STT (inline WAV) + Silero VAD v6 (when Groq key absent or offline-safe fallback!)
+        //   Tier 3: Android SpeechRecognizer (with EXTRA_PREFER_OFFLINE when no internet!)
+        if (preferences.whisperSttEnabled && groqKey.isNotBlank() && isNetworkAvailable()) {
             duckMediaForMic()
-            _partialText.value = "HD Hindi Mic…"
+            _partialText.value = "Silero + Whisper…"
             _rmsLevel.value = 0f
             _isListening.value = true
             whisperJob = sttScope.launch {
@@ -147,9 +154,12 @@ class VoiceManager(
                     val err = res.exceptionOrNull()?.message.orEmpty()
                     restoreMediaAfterMic()
                     if (err == "Cancelled") return@launch
-                    // Seamless fallback to Android SpeechRecognizer on network/HTTP error
                     if (err.contains("HTTP", true) || err.contains("AudioRecord", true)) {
-                        startAndroidSpeechRecognizer(languageCode)
+                        if (geminiKey.isNotBlank() && isNetworkAvailable()) {
+                            runGeminiAudioStt(geminiKey, languageCode)
+                        } else {
+                            startAndroidSpeechRecognizer(languageCode)
+                        }
                     } else {
                         onError?.invoke(if (err.contains("No speech", true)) "Sunai nahi diya — phir se bolo." else err)
                     }
@@ -158,7 +168,52 @@ class VoiceManager(
             return
         }
 
+        if (geminiKey.isNotBlank() && isNetworkAvailable()) {
+            runGeminiAudioStt(geminiKey, languageCode)
+            return
+        }
+
         startAndroidSpeechRecognizer(languageCode)
+    }
+
+    private fun runGeminiAudioStt(geminiKey: String, languageCode: String) {
+        duckMediaForMic()
+        _partialText.value = "Silero + Gemini Mic…"
+        _rmsLevel.value = 0f
+        _isListening.value = true
+        whisperJob = sttScope.launch {
+            val res = geminiAudioStt.recordAndTranscribe(geminiKey, languageCode, context) { rms ->
+                _rmsLevel.value = rms
+            }
+            _isListening.value = false
+            _rmsLevel.value = 0f
+            _partialText.value = ""
+            val text = res.getOrNull()?.trim().orEmpty()
+            if (text.isNotEmpty()) {
+                val isVol = text.lowercase().let {
+                    it.contains("volume") || it.contains("awaaz") || it.contains("mute") ||
+                        it.contains("band") || it.contains("pause") || it.contains("stop")
+                }
+                restoreMediaAfterMic(skipVolumeRestore = isVol)
+                onFinalResult?.invoke(text)
+            } else {
+                val err = res.exceptionOrNull()?.message.orEmpty()
+                restoreMediaAfterMic()
+                if (err == "Cancelled") return@launch
+                if (err.contains("HTTP", true) || err.contains("AudioRecord", true) || err.contains("failed", true)) {
+                    startAndroidSpeechRecognizer(languageCode)
+                } else {
+                    onError?.invoke(if (err.contains("No speech", true)) "Sunai nahi diya — phir se bolo." else err)
+                }
+            }
+        }
+    }
+
+    private fun isNetworkAvailable(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return true
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     private fun startAndroidSpeechRecognizer(languageCode: String) {
@@ -177,6 +232,9 @@ class VoiceManager(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageCode)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageCode)
+            if (!isNetworkAvailable()) {
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L)
@@ -197,6 +255,7 @@ class VoiceManager(
     fun stopListening() {
         whisperJob?.cancel()
         whisperStt.cancel()
+        geminiAudioStt.cancel()
         runCatching { recognizer?.stopListening() }
         restoreMediaAfterMic()
         _isListening.value = false

@@ -125,11 +125,17 @@ class VaaniWhisperStt {
 
         val wavBytes = wrapWav(pcmOut.toByteArray(), sampleRate)
         val langHint = if (languageCode.startsWith("hi", true)) "hi" else "en"
+        val vocabPrompt = if (langHint == "hi") {
+            "Bhumika, Namaste, Jaan, YouTube, Instagram, WhatsApp, Reel, Story, scroll karo, dheere scroll karo, ruko, stop, band karo, torch jalao, volume, alarm, call uthao, screenshot, home screen, back jao."
+        } else {
+            "Bhumika, YouTube, Instagram, WhatsApp, Reel, Story, scroll down, stop, torch on, volume, screenshot, home, back."
+        }
         val body = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("model", "whisper-large-v3-turbo")
             .addFormDataPart("response_format", "json")
             .addFormDataPart("language", langHint)
+            .addFormDataPart("prompt", vocabPrompt)
             .addFormDataPart("temperature", "0")
             .addFormDataPart(
                 "file",
