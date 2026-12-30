@@ -10,6 +10,7 @@ import com.vaani.assistant.data.ai.AgentOrchestrator
 import com.vaani.assistant.data.model.ActionTraceEntry
 import com.vaani.assistant.data.model.AiCreativityPreset
 import com.vaani.assistant.data.model.AiProvider
+import com.vaani.assistant.data.model.PhoneEngineMode
 import com.vaani.assistant.data.model.ReplyLengthPreset
 import com.vaani.assistant.data.model.AppThemeId
 import com.vaani.assistant.data.model.AvatarEmotion
@@ -79,6 +80,7 @@ data class SettingsUiState(
     val characterId: CharacterId = CharacterId.BHUMIKA,
     val continuousVoiceMode: Boolean = true,
     val dualBrainMode: Boolean = true,
+    val phoneEngineMode: PhoneEngineMode = PhoneEngineMode.AUTO,
     val whisperSttEnabled: Boolean = true,
     val liveCallMode: Boolean = true,
     val voiceStylePreset: VoiceStylePreset = VoiceStylePreset.MINI_CUTE,
@@ -796,6 +798,11 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
         _settings.value = readSettings()
     }
 
+    fun selectPhoneEngineMode(mode: PhoneEngineMode) {
+        prefs.phoneEngineMode = mode
+        _settings.value = readSettings()
+    }
+
     fun setWhisperSttEnabled(enabled: Boolean) {
         prefs.whisperSttEnabled = enabled
         _settings.value = readSettings()
@@ -909,6 +916,7 @@ class AssistantViewModel(application: Application) : AndroidViewModel(applicatio
             characterId = prefs.characterId,
             continuousVoiceMode = prefs.continuousVoiceMode,
             dualBrainMode = prefs.dualBrainMode,
+            phoneEngineMode = prefs.phoneEngineMode,
             whisperSttEnabled = prefs.whisperSttEnabled,
             liveCallMode = prefs.liveCallMode,
             voiceStylePreset = prefs.voiceStylePreset,

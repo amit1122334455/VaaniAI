@@ -440,6 +440,7 @@ fun VaaniMainShell(
                         onSarvamKeyChange = vm::updateSarvamKey,
                         onSelectSarvamVoice = vm::selectSarvamVoice,
                         onDualBrainModeChange = vm::setDualBrainMode,
+                        onSelectPhoneEngineMode = vm::selectPhoneEngineMode,
                         onWhisperSttChange = vm::setWhisperSttEnabled,
                         onLiveCallModeChange = vm::setLiveCallMode,
                         onSelectVoiceStyle = vm::selectVoiceStylePreset,

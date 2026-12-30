@@ -48,8 +48,14 @@ class VaaniAccessibilityService : AccessibilityService() {
         val desc: String,
         val hint: String,
         val cxPct: Int,
-        val cyPct: Int
+        val cyPct: Int,
+        val resourceId: String = "",
+        val bounds: ActionSafetyNet.Bounds? = null
     )
+
+    @Volatile
+    var lastScreenshotBase64: String? = null
+        private set
 
     private val nodeCache = ConcurrentHashMap<Int, AccessibilityNodeInfo>()
     private val targetRefs = ConcurrentHashMap<Int, TargetRef>()
@@ -282,8 +288,10 @@ class VaaniAccessibilityService : AccessibilityService() {
         val sh = metrics.heightPixels.coerceAtLeast(1)
 
         var nextId = 1
+        val collectedCandidates = mutableListOf<ActionSafetyNet.UiCandidate>()
+        val itemObjs = mutableListOf<JSONObject>()
         fun traverse(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > 22 || items.length() >= 85) return
+            if (node == null || depth > 22 || itemObjs.size >= 85) return
             if (!node.isVisibleToUser) return
             // Skip password fields completely for security
             if (node.isPassword) return
@@ -300,6 +308,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             val stateDesc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 node.stateDescription?.toString()?.trim().orEmpty()
             } else ""
+            val resIdFull = node.viewIdResourceName?.toString()?.trim().orEmpty()
             val clickable = node.isClickable
             val editable = node.isEditable
             val scrollable = node.isScrollable
@@ -311,14 +320,30 @@ class VaaniAccessibilityService : AccessibilityService() {
                 node.getBoundsInScreen(rect)
                 if (rect.width() > 4 && rect.height() > 4) {
                     val id = nextId++
+                    val boundsObj = ActionSafetyNet.Bounds(rect.left, rect.top, rect.right, rect.bottom)
                     nodeCache[id] = node
                     val cxPct = ((rect.centerX().toFloat() / sw) * 100).toInt().coerceIn(0, 100)
                     val cyPct = ((rect.centerY().toFloat() / sh) * 100).toInt().coerceIn(0, 100)
-                    targetRefs[id] = TargetRef(text, desc, hint, cxPct, cyPct)
+                    targetRefs[id] = TargetRef(text, desc, hint, cxPct, cyPct, resIdFull, boundsObj)
+                    collectedCandidates.add(
+                        ActionSafetyNet.UiCandidate(
+                            resourceId = resIdFull,
+                            text = text,
+                            desc = desc,
+                            hint = hint,
+                            bounds = boundsObj,
+                            clickable = clickable,
+                            editable = editable,
+                            focusable = node.isFocusable,
+                            enabled = node.isEnabled
+                        )
+                    )
                     val obj = JSONObject()
                         .put("id", id)
                         .put("cx_pct", cxPct)
                         .put("cy_pct", cyPct)
+                        .put("bounds", boundsObj.toJsonArray())
+                    if (resIdFull.isNotEmpty()) obj.put("res_id", ActionSafetyNet.shortResourceId(resIdFull))
                     if (text.isNotEmpty()) obj.put("text", text.take(120))
                     if (desc.isNotEmpty() && desc != text) obj.put("desc", desc.take(120))
                     if (hint.isNotEmpty() && hint != text) obj.put("hint", hint.take(80))
@@ -327,7 +352,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                     if (editable) obj.put("editable", true)
                     if (clickable) obj.put("clickable", true)
                     if (scrollable) obj.put("scrollable", true)
-                    items.put(obj)
+                    itemObjs.add(obj)
                 }
             }
 
@@ -337,17 +362,89 @@ class VaaniAccessibilityService : AccessibilityService() {
         }
 
         traverse(root, 0)
+        // ARTEMIS-style overlap detection: warn when a sibling/overlay covers a clickable node's center
+        val overlappedSet = ActionSafetyNet.computeOverlappedIndices(collectedCandidates, sw, sh)
+        for (idx in itemObjs.indices) {
+            if (idx in overlappedSet) itemObjs[idx].put("overlapped", true)
+            items.put(itemObjs[idx])
+        }
         val shortApp = pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }.ifBlank { "screen" }
         LiveAgentOverlayController.updateStep(this, "Reading $shortApp (${items.length()} items)…")
         return JSONObject()
             .put("ok", true)
             .put("package", pkg)
             .put("element_count", items.length())
+            .put("overlapped_count", overlappedSet.size)
             .put("elements", items)
-            .put("message", "Read ${items.length()} screen element(s) from $pkg.")
+            .put("screen_fp", computeScreenFingerprint(root).take(120))
+            .put("message", "Read ${items.length()} screen element(s) from $pkg${if (overlappedSet.isNotEmpty()) " (${overlappedSet.size} overlapped)" else ""}.")
     }
 
-    // ─── Tap Element (node_id OR text/desc OR fallback gesture) ──────────
+    /**
+     * Reads the live Accessibility tree, and when sparse (<= 3 items on Canvas/Compose/Flutter/WebView),
+     * automatically enriches it with offline ML Kit Devanagari+Latin OCR elements on Android 11+.
+     */
+    suspend fun readScreenWithOcrFallback(): JSONObject {
+        val base = readScreenJson()
+        if (!base.optBoolean("ok", false)) return base
+        val count = base.optInt("element_count", 0)
+        if (count > 3 || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return base
+        val bmp = captureRawBitmap(targetWidth = 720) ?: return base
+        val m = resources.displayMetrics
+        val ocrItems = try {
+            OnDeviceOcrHelper.recognizeElements(bmp, m.widthPixels, m.heightPixels)
+        } finally {
+            runCatching { bmp.recycle() }
+        }
+        if (ocrItems.isEmpty()) return base
+        val ocrArr = OnDeviceOcrHelper.toJsonArray(ocrItems)
+        base.put("ocr_used", true)
+        base.put("ocr_elements", ocrArr)
+        base.put(
+            "message",
+            "${base.optString("message")} Accessibility tree was sparse — added ${ocrItems.size} on-device OCR text target(s) (use tap_at_percent)."
+        )
+        return base
+    }
+
+    private fun collectLiveCandidates(root: AccessibilityNodeInfo, maxNodes: Int = 120): List<ActionSafetyNet.UiCandidate> {
+        val out = mutableListOf<ActionSafetyNet.UiCandidate>()
+        val r = Rect()
+        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+            if (node == null || depth > 22 || out.size >= maxNodes) return
+            if (!node.isVisibleToUser || node.isPassword) return
+            node.getBoundsInScreen(r)
+            if (r.width() > 4 && r.height() > 4) {
+                val text = node.text?.toString()?.trim().orEmpty()
+                val desc = node.contentDescription?.toString()?.trim().orEmpty()
+                val hint = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) node.hintText?.toString()?.trim().orEmpty() else ""
+                val resId = node.viewIdResourceName?.toString()?.trim().orEmpty()
+                if (text.isNotEmpty() || desc.isNotEmpty() || hint.isNotEmpty() || resId.isNotEmpty() || node.isClickable || node.isEditable) {
+                    out.add(
+                        ActionSafetyNet.UiCandidate(
+                            resourceId = resId,
+                            text = text,
+                            desc = desc,
+                            hint = hint,
+                            bounds = ActionSafetyNet.Bounds(r.left, r.top, r.right, r.bottom),
+                            clickable = node.isClickable,
+                            editable = node.isEditable,
+                            focusable = node.isFocusable,
+                            enabled = node.isEnabled
+                        )
+                    )
+                }
+            }
+            for (i in 0 until node.childCount) {
+                walk(node.getChild(i), depth + 1)
+                if (out.size >= maxNodes) return
+            }
+        }
+        walk(root, 0)
+        return out
+    }
+
+    // ─── Tap Element (ARTEMIS Pre-Execution Safety Net + Self-Heal!) ─────
 
     suspend fun tapElement(nodeId: Int?, targetText: String): JSONObject {
         val root = rootInActiveWindow
@@ -357,20 +454,68 @@ class VaaniAccessibilityService : AccessibilityService() {
             return failJson("Blocked on banking/UPI/wallet app for your safety.")
         }
 
-        val node: AccessibilityNodeInfo? = resolveLiveNode(root, nodeId, targetText, editableOnly = false)
+        // Pre-execution XML Safety Net when referencing a saved nodeId from a prior read_screen/look_at_screen
+        val savedRef = if (nodeId != null) targetRefs[nodeId] else null
+        var healedPoint: Pair<Int, Int>? = null
+        var safetyNote = ""
+        if (savedRef != null && (savedRef.resourceId.isNotBlank() || savedRef.text.isNotBlank() || savedRef.desc.isNotBlank() || savedRef.bounds != null)) {
+            val metrics = resources.displayMetrics
+            val safetyTarget = ActionSafetyNet.SafetyTarget(
+                resourceId = savedRef.resourceId,
+                text = savedRef.text.ifBlank { savedRef.desc }.ifBlank { savedRef.hint },
+                bounds = savedRef.bounds,
+                origCenterX = savedRef.bounds?.centerX,
+                origCenterY = savedRef.bounds?.centerY
+            )
+            var verdict: ActionSafetyNet.SafetyVerdict? = null
+            for (attempt in 1..2) {
+                val liveRoot = rootInActiveWindow ?: root
+                val liveCandidates = collectLiveCandidates(liveRoot)
+                val v = ActionSafetyNet.validate(safetyTarget, liveCandidates, metrics.widthPixels, metrics.heightPixels)
+                verdict = v
+                if (v.passed || v.category == ActionSafetyNet.SafetyCategory.BYPASSED) break
+                if (attempt < 2) delay(220L)
+            }
+            if (verdict != null && !verdict.passed && verdict.category != ActionSafetyNet.SafetyCategory.BYPASSED) {
+                val errJson = failJson(verdict.reason)
+                    .put("error_category", verdict.category.code)
+                    .put("verified", false)
+                verdict.occupantDesc?.let { errJson.put("occupant", it) }
+                if (verdict.healedCenterX != null && verdict.healedCenterY != null) {
+                    val hxPct = ((verdict.healedCenterX.toFloat() / metrics.widthPixels.coerceAtLeast(1)) * 100f).toInt().coerceIn(1, 99)
+                    val hyPct = ((verdict.healedCenterY.toFloat() / metrics.heightPixels.coerceAtLeast(1)) * 100f).toInt().coerceIn(1, 99)
+                    errJson.put("healed_cx_pct", hxPct).put("healed_cy_pct", hyPct)
+                }
+                return errJson
+            }
+            if (verdict != null && verdict.passed && verdict.healedCenterX != null && verdict.healedCenterY != null) {
+                healedPoint = verdict.healedCenterX to verdict.healedCenterY
+                safetyNote = "self_healed"
+            }
+        }
 
-        if (node == null) {
+        val liveRootNow = rootInActiveWindow ?: root
+        val node: AccessibilityNodeInfo? = resolveLiveNode(liveRootNow, nodeId, targetText, editableOnly = false)
+
+        if (node == null && healedPoint == null) {
             return failJson(
                 if (targetText.isNotBlank()) "Could not find element matching '$targetText'. Call read_screen first."
                 else "Provide node_id or target_text."
-            )
+            ).put("error_category", ActionSafetyNet.SafetyCategory.TARGET_DISAPPEARED.code)
         }
 
-        if (node.isPassword) return failJson("Cannot interact with password fields.")
+        if (node?.isPassword == true) return failJson("Cannot interact with password fields.")
 
-        val label = node.text?.toString() ?: node.contentDescription?.toString() ?: targetText.ifBlank { "element" }
+        val label = node?.text?.toString()
+            ?: node?.contentDescription?.toString()
+            ?: savedRef?.text?.ifBlank { savedRef.desc }
+            ?: targetText.ifBlank { "element" }
         val targetRect = Rect()
-        node.getBoundsInScreen(targetRect)
+        if (healedPoint != null) {
+            targetRect.set(healedPoint.first - 8, healedPoint.second - 8, healedPoint.first + 8, healedPoint.second + 8)
+        } else {
+            node?.getBoundsInScreen(targetRect)
+        }
         if (targetRect.width() > 0 && targetRect.height() > 0) {
             LiveAgentOverlayController.showTapRipple(
                 this,
@@ -386,17 +531,17 @@ class VaaniAccessibilityService : AccessibilityService() {
         // Use real touch gesture directly there, and verify outcome via live Accessibility events.
         val hasValidBounds = targetRect.width() > 0 && targetRect.height() > 0
         val beforeMs = SystemClock.uptimeMillis()
-        val beforeFp = computeScreenFingerprint(root)
-        val preferGesture = hasValidBounds && (
+        val beforeFp = computeScreenFingerprint(liveRootNow)
+        val preferGesture = healedPoint != null || (hasValidBounds && (
             pkg.contains("instagram", ignoreCase = true) ||
                 label.contains("story", ignoreCase = true)
-            )
+            ))
         var dispatched = false
-        if (preferGesture) {
+        if (preferGesture && hasValidBounds) {
             dispatched = performTapGesture(targetRect.centerX().toFloat(), targetRect.centerY().toFloat())
         }
 
-        if (!dispatched) {
+        if (!dispatched && node != null) {
             var current: AccessibilityNodeInfo? = node
             var hops = 0
             while (current != null && hops < 5) {
@@ -437,11 +582,14 @@ class VaaniAccessibilityService : AccessibilityService() {
             packageChanged = afterPkg.isNotBlank() && afterPkg != pkg
         )
         return okJson(
-            if (proof.verified) "Tapped '${label.take(40)}' (${proof.reason})."
+            if (proof.verified) "Tapped '${label.take(40)}' (${proof.reason}${if (safetyNote.isNotEmpty()) ", $safetyNote" else ""})."
             else "Tap sent to '${label.take(40)}', no visible change detected yet."
         )
             .put("verified", proof.verified)
             .put("proof", proof.reason)
+            .put("error_category", ActionSafetyNet.SafetyCategory.NONE.code)
+            .put("healed", safetyNote.isNotEmpty())
+            .put("screen_fp", afterFp.take(120))
     }
 
     // ─── Type Text into Editable Field (WhatsApp / Insta comments / search) ─
@@ -649,6 +797,108 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     // ─── Vision Screenshot Capture (Android 11+ Real Eyes!) ──────────────
 
+    private suspend fun captureRawBitmap(targetWidth: Int = 720): Bitmap? {
+        val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (isBlockedPackage(pkg) || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val deferred = CompletableDeferred<Bitmap?>()
+        val started = runCatching {
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        val bmp = runCatching {
+                            val hw = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                            val soft = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                            hw?.recycle()
+                            screenshot.hardwareBuffer.close()
+                            soft
+                        }.getOrNull()
+                        deferred.complete(bmp)
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        deferred.complete(null)
+                    }
+                }
+            )
+            true
+        }.getOrDefault(false)
+        if (!started) return null
+        val rawBmp = withTimeoutOrNull(3500L) { deferred.await() } ?: return null
+        return if (rawBmp.width > targetWidth) {
+            val ratio = targetWidth.toFloat() / rawBmp.width.toFloat()
+            val targetH = (rawBmp.height * ratio).toInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(rawBmp, targetWidth, targetH, true).also {
+                if (it !== rawBmp) rawBmp.recycle()
+            }
+        } else rawBmp
+    }
+
+    /** Lightweight raw screenshot (no Set-of-Marks badges) for Pro Mode Pixel Safety Net comparison. */
+    suspend fun captureFreshRawScreenshotBase64(targetWidth: Int = 540, quality: Int = 60): String? {
+        val bmp = captureRawBitmap(targetWidth) ?: return null
+        return runCatching {
+            val baos = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        }.also { runCatching { bmp.recycle() } }.getOrNull()
+    }
+
+    /** Atomic rapid coordinate tap burst (ARTEMIS click_sequence) for auto-fading menus/video controls. */
+    suspend fun clickSequence(points: List<Triple<Int, Int, String>>, gapMs: Long = 65L): JSONObject {
+        val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
+        if (isBlockedPackage(pkg)) {
+            return failJson("Blocked on banking/UPI/wallet app for your safety.")
+        }
+        val clamped = points.take(4)
+        if (clamped.isEmpty()) return failJson("click_sequence needs at least 1 point.")
+        val m = resources.displayMetrics
+        val beforeMs = SystemClock.uptimeMillis()
+        val beforeFp = computeScreenFingerprint(rootInActiveWindow)
+        val safeGap = gapMs.coerceIn(30L, 250L)
+        var succeeded = 0
+        val completed = FloatingBubbleService.withTouchPassthrough {
+            for ((idx, pt) in clamped.withIndex()) {
+                val (xPct, yPct, lbl) = pt
+                val x = m.widthPixels * (xPct.coerceIn(1, 99) / 100f)
+                val y = m.heightPixels * (yPct.coerceIn(1, 99) / 100f)
+                val tag = lbl.ifBlank { "Burst ${idx + 1}" }.take(20)
+                LiveAgentOverlayController.showTapRipple(this, x, y, tag)
+                LiveAgentOverlayController.updateStep(this, "Burst ${idx + 1}/${clamped.size}: $tag")
+                val path = Path().apply { moveTo(x, y) }
+                val gesture = GestureDescription.Builder()
+                    .addStroke(GestureDescription.StrokeDescription(path, 0L, 45L))
+                    .build()
+                val ok = dispatchGestureAwait(gesture) || (VaaniShizukuBridge.isReady() && VaaniShizukuBridge.tap(x.toInt(), y.toInt()))
+                if (ok) succeeded++
+                if (idx < clamped.lastIndex) delay(safeGap)
+            }
+            succeeded == clamped.size
+        }
+        awaitSettled(beforeMs, ScreenSettler.Profile.ACTION)
+        val afterFp = computeScreenFingerprint(rootInActiveWindow)
+        val proof = ScreenSettler.verifyAction(
+            kind = ScreenSettler.ActionKind.TAP,
+            beforeFingerprint = beforeFp,
+            afterFingerprint = afterFp,
+            clickEventSeen = lastClickAtMs.get() >= beforeMs,
+            scrollEventSeen = lastScrollAtMs.get() >= beforeMs,
+            windowChanged = lastWindowChangeAtMs.get() >= beforeMs,
+            packageChanged = false
+        )
+        return if (completed) {
+            okJson("Executed $succeeded/${clamped.size} rapid tap(s) (${proof.reason}).")
+                .put("verified", proof.verified)
+                .put("proof", proof.reason)
+                .put("screen_fp", afterFp.take(120))
+        } else {
+            failJson("Only $succeeded/${clamped.size} burst tap(s) succeeded.")
+                .put("error_category", "exec_error")
+                .put("verified", false)
+        }
+    }
+
     suspend fun captureScreenBase64(): Triple<Boolean, String?, String> {
         val pkg = rootInActiveWindow?.packageName?.toString().orEmpty()
         if (isBlockedPackage(pkg)) {
@@ -718,6 +968,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             val h = scaled.height
             scaled.recycle()
             val b64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+            lastScreenshotBase64 = b64
             Triple(
                 true,
                 b64,

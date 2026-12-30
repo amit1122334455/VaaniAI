@@ -76,6 +76,7 @@ class PhoneToolExecutor(
                 xPct = args.optInt("x_pct", 50),
                 yPct = args.optInt("y_pct", 48)
             )
+            "click_sequence" -> clickSequence(args)
             "type_text" -> typeTextOnScreen(
                 text = args.optString("text"),
                 nodeId = if (args.has("node_id")) args.optInt("node_id") else null,
@@ -730,17 +731,21 @@ class PhoneToolExecutor(
 
     // ─── Phase 2: Accessibility Screen Control & Notifications ──────────
 
-    private fun readScreen(): ToolExecutionResult {
+    private suspend fun readScreen(): ToolExecutionResult {
         val svc = VaaniAccessibilityService.instance
             ?: return fail(
                 "read_screen",
                 "Screen Control OFF",
                 "Bhumika AI Screen Control (Accessibility) is not enabled. Ask the user to enable it in Permissions."
             )
-        val full = svc.readScreenJson()
+        val full = svc.readScreenWithOcrFallback()
         val isOk = full.optBoolean("ok", false)
         val compact = if (isOk) {
             com.vaani.assistant.accessibility.ScreenDelta.compact(full, lastScreenSnapshot).also {
+                if (full.optBoolean("ocr_used", false)) {
+                    it.put("ocr_used", true)
+                    it.put("ocr_elements", full.optJSONArray("ocr_elements"))
+                }
                 lastScreenSnapshot = full
             }
         } else full
@@ -748,9 +753,40 @@ class PhoneToolExecutor(
         return ToolExecutionResult(
             toolName = "read_screen",
             ok = isOk,
-            actionLabel = if (isOk) "Read screen ($count)" else "Screen blocked",
+            actionLabel = if (isOk) {
+                if (full.optBoolean("ocr_used", false)) "Read + OCR ($count)" else "Read screen ($count)"
+            } else "Screen blocked",
             message = compact.optString("message"),
             payload = compact
+        )
+    }
+
+    private fun parsePointsCsv(csv: String, defaultLabel: String = ""): List<Triple<Int, Int, String>> =
+        csv.split(';')
+            .mapNotNull { token ->
+                val parts = token.trim().split(',')
+                if (parts.size < 2) return@mapNotNull null
+                val x = parts[0].trim().toIntOrNull() ?: return@mapNotNull null
+                val y = parts[1].trim().toIntOrNull() ?: return@mapNotNull null
+                Triple(x.coerceIn(1, 99), y.coerceIn(1, 99), defaultLabel)
+            }
+
+    private suspend fun clickSequence(args: JSONObject): ToolExecutionResult {
+        val svc = VaaniAccessibilityService.instance
+            ?: return fail("click_sequence", "Screen Control OFF", "Enable Bhumika AI Screen Control in Studio → Access first.")
+        val csv = args.optString("points_csv").trim()
+        val label = args.optString("label").trim()
+        val gapMs = args.optLong("gap_ms", 65L)
+        val pts = parsePointsCsv(csv, label)
+        if (pts.isEmpty()) return fail("click_sequence", "click_sequence", "Invalid points_csv; use 'x1,y1;x2,y2'.")
+        val payload = svc.clickSequence(pts, gapMs)
+        val isOk = payload.optBoolean("ok", false)
+        return ToolExecutionResult(
+            toolName = "click_sequence",
+            ok = isOk,
+            actionLabel = if (isOk) "Burst (${pts.size} taps)" else "Burst failed",
+            message = payload.optString("message"),
+            payload = payload
         )
     }
 
@@ -786,6 +822,12 @@ class PhoneToolExecutor(
                     svc.tapElement(elem, find)
                 }
                 "double_tap" -> svc.doubleTapAtPercent(step.optInt("x_pct", 50), step.optInt("y_pct", 48))
+                "tap_xy" -> svc.tapAtPercent(step.optInt("x_pct", 50), step.optInt("y_pct", 50), step.optString("find"))
+                "click_sequence" -> {
+                    val pts = parsePointsCsv(step.optString("points_csv"), step.optString("find"))
+                    if (pts.isEmpty()) JSONObject().put("ok", false).put("message", "Invalid points_csv.")
+                    else svc.clickSequence(pts, gapMs = 65L)
+                }
                 "type" -> {
                     val text = step.optString("text")
                     val elem = if (step.has("element")) step.optInt("element") else null
@@ -851,14 +893,17 @@ class PhoneToolExecutor(
             }
 
             val okStep = stepRes.optBoolean("ok", false)
-            report.put(
-                JSONObject()
-                    .put("step", i + 1)
-                    .put("act", act)
-                    .put("ok", okStep)
-                    .put("verified", stepRes.optBoolean("verified", okStep))
-                    .put("message", stepRes.optString("message"))
-            )
+            val errCat = stepRes.optString("error_category")
+            val stepObj = JSONObject()
+                .put("step", i + 1)
+                .put("act", act)
+                .put("ok", okStep)
+                .put("verified", stepRes.optBoolean("verified", okStep))
+                .put("message", stepRes.optString("message"))
+            if (errCat.isNotBlank() && errCat != "none") stepObj.put("error_category", errCat)
+            if (stepRes.has("occupant")) stepObj.put("occupant", stepRes.optString("occupant"))
+            if (stepRes.optBoolean("healed", false)) stepObj.put("healed", true)
+            report.put(stepObj)
             if (okStep) {
                 doneCount++
             } else {
@@ -869,9 +914,13 @@ class PhoneToolExecutor(
         }
 
         // Always attach the settled compact screen / delta so the model never needs an extra read_screen!
-        val fullAfter = svc.readScreenJson()
+        val fullAfter = svc.readScreenWithOcrFallback()
         val screenView = if (fullAfter.optBoolean("ok", false)) {
             com.vaani.assistant.accessibility.ScreenDelta.compact(fullAfter, lastScreenSnapshot).also {
+                if (fullAfter.optBoolean("ocr_used", false)) {
+                    it.put("ocr_used", true)
+                    it.put("ocr_elements", fullAfter.optJSONArray("ocr_elements"))
+                }
                 lastScreenSnapshot = fullAfter
             }
         } else fullAfter
@@ -882,11 +931,16 @@ class PhoneToolExecutor(
             "Completed $doneCount/$total phone step(s)."
         }
 
+        val lastErrCat = if (aborted && report.length() > 0) {
+            report.optJSONObject(report.length() - 1)?.optString("error_category").orEmpty()
+        } else "none"
         val payload = JSONObject()
             .put("ok", !aborted)
             .put("completed_steps", doneCount)
             .put("total_steps", total)
             .put("aborted", aborted)
+            .put("error_category", lastErrCat.ifBlank { "none" })
+            .put("screen_fp", fullAfter.optString("screen_fp"))
             .put("steps", report)
             .put("screen", screenView)
             .put("message", summary)

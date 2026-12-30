@@ -12,6 +12,7 @@ junit = "4.13.2"
 orgJson = "20240303"
 shizuku = "13.1.5"
 onnxruntime = "1.22.0"
+mlkitTextDevanagari = "16.0.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -36,6 +37,7 @@ org-json = { group = "org.json", name = "json", version.ref = "orgJson" }
 shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
 shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
+mlkit-text-devanagari = { group = "com.google.mlkit", name = "text-recognition-devanagari", version.ref = "mlkitTextDevanagari" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -325,3 +325,9 @@ enum class ReplyLengthPreset(val label: String, val promptHint: String) {
     NORMAL("Normal", "Keep replies concise and natural: 1-3 short spoken sentences."),
     DETAILED("Detailed", "Give helpful, clear explanations with slightly more detail when useful.")
 }
+
+enum class PhoneEngineMode(val label: String, val subtitle: String) {
+    FLASH("Flash", "Fast reactive loop + XML Safety Net"),
+    AUTO("Auto", "Flash on quick tasks, Pro checks on multi-step"),
+    PRO("Pro", "Strict milestones + Pixel Safety Net + final verify")
+}

@@ -82,6 +82,7 @@ import com.vaani.assistant.data.model.CharacterId
 import com.vaani.assistant.data.model.ElevenVoicePreset
 import com.vaani.assistant.data.model.GeminiVoice
 import com.vaani.assistant.data.model.ParticleStyle
+import com.vaani.assistant.data.model.PhoneEngineMode
 import com.vaani.assistant.data.model.ReplyLengthPreset
 import com.vaani.assistant.data.model.SarvamVoice
 import com.vaani.assistant.data.model.VoiceEngine
@@ -147,6 +148,7 @@ fun StudioScreen(
     onSarvamKeyChange: (String) -> Unit = {},
     onSelectSarvamVoice: (SarvamVoice) -> Unit = {},
     onDualBrainModeChange: (Boolean) -> Unit = {},
+    onSelectPhoneEngineMode: (PhoneEngineMode) -> Unit = {},
     onWhisperSttChange: (Boolean) -> Unit = {},
     onLiveCallModeChange: (Boolean) -> Unit = {},
     onSelectVoiceStyle: (VoiceStylePreset) -> Unit = {},
@@ -432,6 +434,7 @@ fun StudioScreen(
                             onUserNameChange = onUserNameChange,
                             onUserNicknameChange = onUserNicknameChange,
                             onDualBrainModeChange = onDualBrainModeChange,
+                            onSelectPhoneEngineMode = onSelectPhoneEngineMode,
                             onCustomLlmBaseUrlChange = onCustomLlmBaseUrlChange,
                             onMorningBriefCityChange = onMorningBriefCityChange,
                             onPrivacyShieldChange = onPrivacyShieldChange,
@@ -1077,6 +1080,7 @@ private fun StudioAiTab(
     onUserNameChange: (String) -> Unit,
     onUserNicknameChange: (String) -> Unit,
     onDualBrainModeChange: (Boolean) -> Unit,
+    onSelectPhoneEngineMode: (PhoneEngineMode) -> Unit,
     onCustomLlmBaseUrlChange: (String) -> Unit,
     onMorningBriefCityChange: (String) -> Unit,
     onPrivacyShieldChange: (Boolean) -> Unit,
@@ -1257,11 +1261,22 @@ private fun StudioAiTab(
             }
             StudioInsetDivider()
             InsetToggleRow("Dual-Brain Orchestrator", "Fast Groq for quick tasks + Smart Gemini for vision/multi-step", state.dualBrainMode, onDualBrainModeChange)
+            StudioInsetDivider()
+            ChipSection(
+                "Phone Engine Mode (ARTEMIS Reliability)",
+                PhoneEngineMode.entries.map { it.label },
+                PhoneEngineMode.entries.indexOf(state.phoneEngineMode).coerceAtLeast(0)
+            ) { onSelectPhoneEngineMode(PhoneEngineMode.entries[it]) }
+            Text(
+                state.phoneEngineMode.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = VaaniColors.Muted
+            )
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Optimization & Safety", badge = "v19.2", badgeTint = VaaniColors.Sage)
+        StudioSectionHeader("Optimization & Safety", badge = "v19.3", badgeTint = VaaniColors.Sage)
         Column(
             modifier = Modifier
                 .fillMaxWidth()

@@ -1,10 +1,12 @@
 package com.vaani.assistant.data.ai
 
+import com.vaani.assistant.accessibility.VaaniAccessibilityService
 import com.vaani.assistant.data.model.AiProvider
 import com.vaani.assistant.data.model.AvatarEmotion
 import com.vaani.assistant.data.model.ChatMessage
 import com.vaani.assistant.data.model.MessageRole
 import com.vaani.assistant.data.model.PendingConfirmation
+import com.vaani.assistant.data.model.PhoneEngineMode
 import com.vaani.assistant.data.model.ToolActionRecord
 import com.vaani.assistant.data.model.VoiceLanguage
 import com.vaani.assistant.data.storage.ActionTraceStore
@@ -489,7 +491,8 @@ class AgentOrchestrator(
         val nick = preferences.pickNickname()
         return "You are $assistantName, a fast, sweet Android voice assistant${if (userName.isNotBlank()) " for $userName" else ""}. " +
             "Call user \"$nick\". $lang Keep reply to 1 short sentence. Start final reply with [happy]/[shy]/[laugh]/[playful]/[sad]/[calm]. " +
-            "Use tools for real Android actions (prefer phone_act to batch 2-8 screen steps in 1 call; lookup_contact before make_call/send_whatsapp_message).$q"
+            "Use tools for real Android actions (prefer phone_act to batch 2-8 steps, click_sequence for auto-fading controls, lookup_contact before call/WA). " +
+            "If an action hits target_occupied/target_shifted/target_disappeared or [STAGNATION GUARD], switch strategy immediately and verify before saying Done.$q"
     }
 
     private fun buildSystemPrompt(quietMode: Boolean = false): String {
@@ -577,9 +580,17 @@ Rules:
     • If the user says "Instagram khol ke like / comment / scroll karo": call `open_app("Instagram")`, then `read_screen` / `look_at_screen` → `double_tap_screen` / `type_text` / `scroll_screen`!
     • Whenever `read_screen` misses an unlabeled icon, 3-dot menu (`⋮`), video play button, or WhatsApp mic — call `look_at_screen`! It draws numbered Set-of-Marks badges (`[1]`, `[2]`, `[3]`...) on every clickable element. Prefer `tap_element(node_id=N)` using the exact visible badge number!
     • To search inside the currently open app (YouTube, Flipkart, Instagram, Amazon, Chrome, WhatsApp), call `in_app_search(query)` directly in 1 step with ONLY the clean query (never include "kholo" or "search bar mein jao"!).
-    • FAST BATCH ENGINE (`phone_act`): When a phone task needs 2+ screen steps (e.g. open app → tap → type → scroll_until → copy/paste), batch them in ONE `phone_act(steps=[...])` call! Each step is event-verified; on any failure it stops automatically and returns the fresh screen/delta so you don't need an extra `read_screen` call.
+    • FAST BATCH ENGINE (`phone_act`): When a phone task needs 2+ screen steps (e.g. open app → tap → type → scroll_until → copy/paste), batch them in ONE `phone_act(steps=[...])` call! Each step is XML safety-checked & event-verified; on any failure it stops automatically and returns the fresh screen/delta so you don't need an extra `read_screen` call.
+    • ARTEMIS RELIABILITY PROTOCOL (CRITICAL):
+      - Turn 1 Planning: For multi-step goals, mentally decompose into crisp milestones (e.g., Open app → Search → Select → Verify).
+      - Time-Sensitive / Auto-Fading Controls: Video toolbars, toast actions, and dropdowns vanish between turns! Use `click_sequence(points_csv="x1,y1;x2,y2")` (or `phone_act` act=`click_sequence`) to wake AND tap the target atomically (~65ms gap).
+      - Overlap Warnings: If an element shows `overlapped: true`, another popup/banner covers its center — dismiss the overlay first (or call `look_at_screen`).
+      - Safety-Net Recovery: When a tool returns `error_category` = `target_occupied` (popup blocking), `target_shifted` (element moved — use `healed_cx_pct`/`healed_cy_pct`), or `target_disappeared` (vanished), follow `recovery_hint` instead of retrying blindly.
+      - Stagnation Guard: If the same action repeats 2× with no screen change (`[STAGNATION GUARD]`), STOP retrying that target — try `look_at_screen`, `scroll_screen`, `back`, or an alternate route.
+      - Context Compression Awareness: Older screenshots and old UI element IDs are scrubbed automatically — NEVER reuse element IDs from earlier turns, and explicitly remember critical values (codes, titles, prices) inside your response text.
+      - Sparse Canvas/Compose/Flutter Screens: When `read_screen` includes `ocr_elements`, use `tap_at_percent(x_pct, y_pct)` from those OCR targets.
     • SELF-VERIFY LOOP: after every critical `tap_element`, `type_text`, or `in_app_search`, verify the tool response/screen changed before saying 'Done'. If an action returned ok=false or did not change the screen, retry ONCE with `look_at_screen` + `tap_element(node_id=N)` or `tap_at_percent`.
-    • Keep executing step-by-step until the FULL task is done, then reply with 1 word 'Done' in quiet mode!
+    • Keep executing step-by-step until the FULL task is visually/structurally verified complete, then reply with 1 word 'Done' in quiet mode!
 - Be honest about real limits: you NEVER touch OTP/password fields, lock screens, or banking/UPI/wallet apps.$memoryBlock
         """.trimIndent()
     }
@@ -627,8 +638,13 @@ Rules:
             quietMode -> 1536
             else -> 2048
         }
+        val usePro = shouldUseProMode(isComplexTaskText(userText))
+        val keepScreenshots = if (preferences.ecoPerformanceMode) 1 else 2
+        val stagnation = StagnationTracker(repeatLimit = 2)
+        var finalVerifyDone = false
 
-        repeat(preferences.maxToolSteps) {
+        repeat(preferences.maxToolSteps) { stepIdx ->
+            ObservationScrubber.scrubGeminiContents(contents, keepScreenshots = keepScreenshots, keepUiLists = 1)
             val bodyJson = JSONObject()
                 .put(
                     "systemInstruction",
@@ -671,6 +687,17 @@ Rules:
             }
 
             if (functionCalls.isEmpty()) {
+                if (usePro && !finalVerifyDone && hasMutatingUiAction(actions) && stepIdx < preferences.maxToolSteps - 1) {
+                    finalVerifyDone = true
+                    emitStep(onStepUpdate, "Pro verify check…")
+                    contents.put(
+                        JSONObject().put("role", "user").put(
+                            "parts",
+                            JSONArray().put(JSONObject().put("text", PRO_VERIFY_PROMPT))
+                        )
+                    )
+                    return@repeat
+                }
                 val finalText = textParts.joinToString("\n").ifBlank {
                     if (actions.isNotEmpty()) actions.joinToString(", ") { it.detail } else "Done."
                 }
@@ -695,22 +722,40 @@ Rules:
                     )
                 }
 
-                emitStep(onStepUpdate, describeToolStep(name, args))
-                val t0 = System.nanoTime()
-                val result = toolExecutor.executeSuspend(name, args)
-                val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
-                traceStore?.record(
-                    providerLabel = AiProvider.GEMINI.displayName,
-                    toolName = name,
-                    argsJson = args.toString(),
-                    latencyMs = elapsedMs,
-                    success = result.ok,
-                    detail = result.message
-                )
+                // Pro Mode Pixel Safety Net before blind coordinate taps
+                val pixelBlock = maybeCheckPixelSafetyNet(name, args, usePro, apiKey)
+                val result = if (pixelBlock != null) {
+                    com.vaani.assistant.tools.ToolExecutionResult(
+                        toolName = name,
+                        ok = false,
+                        actionLabel = "Pixel Safety Net",
+                        message = pixelBlock,
+                        payload = JSONObject()
+                            .put("ok", false)
+                            .put("verified", false)
+                            .put("error_category", "target_occupied")
+                            .put("message", pixelBlock)
+                    )
+                } else {
+                    emitStep(onStepUpdate, describeToolStep(name, args))
+                    val t0 = System.nanoTime()
+                    toolExecutor.executeSuspend(name, args).also { res ->
+                        val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+                        traceStore?.record(
+                            providerLabel = AiProvider.GEMINI.displayName,
+                            toolName = name,
+                            argsJson = args.toString(),
+                            latencyMs = elapsedMs,
+                            success = res.ok,
+                            detail = res.message
+                        )
+                    }
+                }
                 actions.add(result.toActionRecord())
                 val safePayload = if (scrubOn) {
                     runCatching { JSONObject(PrivacyScrubber.scrub(result.payload.toString())) }.getOrDefault(result.payload)
                 } else result.payload
+                attachRecoveryHint(stagnation, stepIdx + 1, name, args, result, safePayload)
                 responseParts.put(
                     JSONObject().put(
                         "functionResponse",
@@ -784,8 +829,13 @@ Rules:
             "anthropic-version" to "2023-06-01"
         )
         val maxTokens = if (preferences.ecoPerformanceMode) 1024 else 1536
+        val usePro = shouldUseProMode(isComplexTaskText(userText))
+        val keepScreenshots = if (preferences.ecoPerformanceMode) 1 else 2
+        val stagnation = StagnationTracker(repeatLimit = 2)
+        var finalVerifyDone = false
 
-        repeat(preferences.maxToolSteps) {
+        repeat(preferences.maxToolSteps) { stepIdx ->
+            ObservationScrubber.scrubAnthropicMessages(messages, keepScreenshots = keepScreenshots, keepUiLists = 1)
             val bodyJson = JSONObject()
                 .put("model", model)
                 .put("max_tokens", maxTokens)
@@ -815,6 +865,12 @@ Rules:
             }
 
             if (toolUses.isEmpty()) {
+                if (usePro && !finalVerifyDone && hasMutatingUiAction(actions) && stepIdx < preferences.maxToolSteps - 1) {
+                    finalVerifyDone = true
+                    emitStep(onStepUpdate, "Pro verify check…")
+                    messages.put(JSONObject().put("role", "user").put("content", PRO_VERIFY_PROMPT))
+                    return@repeat
+                }
                 val finalText = textParts.joinToString("\n").ifBlank {
                     if (actions.isNotEmpty()) actions.joinToString(", ") { it.detail } else "Done."
                 }
@@ -838,20 +894,40 @@ Rules:
                     )
                 }
 
-                emitStep(onStepUpdate, describeToolStep(name, args))
-                val t0 = System.nanoTime()
-                val result = toolExecutor.executeSuspend(name, args)
-                val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
-                traceStore?.record(
-                    providerLabel = AiProvider.ANTHROPIC.displayName,
-                    toolName = name,
-                    argsJson = args.toString(),
-                    latencyMs = elapsedMs,
-                    success = result.ok,
-                    detail = result.message
-                )
+                val pixelBlock = maybeCheckPixelSafetyNet(name, args, usePro, preferences.getApiKey(AiProvider.GEMINI))
+                val result = if (pixelBlock != null) {
+                    com.vaani.assistant.tools.ToolExecutionResult(
+                        toolName = name,
+                        ok = false,
+                        actionLabel = "Pixel Safety Net",
+                        message = pixelBlock,
+                        payload = JSONObject()
+                            .put("ok", false)
+                            .put("verified", false)
+                            .put("error_category", "target_occupied")
+                            .put("message", pixelBlock)
+                    )
+                } else {
+                    emitStep(onStepUpdate, describeToolStep(name, args))
+                    val t0 = System.nanoTime()
+                    toolExecutor.executeSuspend(name, args).also { res ->
+                        val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+                        traceStore?.record(
+                            providerLabel = AiProvider.ANTHROPIC.displayName,
+                            toolName = name,
+                            argsJson = args.toString(),
+                            latencyMs = elapsedMs,
+                            success = res.ok,
+                            detail = res.message
+                        )
+                    }
+                }
                 actions.add(result.toActionRecord())
-                val safeText = if (scrubOn) PrivacyScrubber.scrub(result.payload.toString()) else result.payload.toString()
+                val safePayload = if (scrubOn) {
+                    runCatching { JSONObject(PrivacyScrubber.scrub(result.payload.toString())) }.getOrDefault(result.payload)
+                } else result.payload
+                attachRecoveryHint(stagnation, stepIdx + 1, name, args, result, safePayload)
+                val safeText = safePayload.toString()
                 val trContent = if (result.visionImageBase64 != null) {
                     JSONArray()
                         .put(JSONObject().put("type", "text").put("text", safeText))
@@ -942,7 +1018,12 @@ Rules:
             preferences.ecoPerformanceMode -> 1024
             else -> 1536
         }
-        repeat(preferences.maxToolSteps) {
+        val usePro = !compactGroq && shouldUseProMode(isComplexTaskText(userText))
+        val keepScreenshots = if (preferences.ecoPerformanceMode || compactGroq) 1 else 2
+        val stagnation = StagnationTracker(repeatLimit = 2)
+        var finalVerifyDone = false
+        repeat(preferences.maxToolSteps) { stepIdx ->
+            ObservationScrubber.scrubOpenAiMessages(messages, keepScreenshots = keepScreenshots, keepUiLists = 1)
             val bodyJson = JSONObject()
                 .put("model", model)
                 .put("messages", messages)
@@ -985,6 +1066,12 @@ Rules:
             val toolCalls = msgObj.optJSONArray("tool_calls")
 
             if (toolCalls == null || toolCalls.length() == 0) {
+                if (usePro && !finalVerifyDone && hasMutatingUiAction(actions) && stepIdx < preferences.maxToolSteps - 1) {
+                    finalVerifyDone = true
+                    emitStep(onStepUpdate, "Pro verify check…")
+                    messages.put(JSONObject().put("role", "user").put("content", PRO_VERIFY_PROMPT))
+                    return@repeat
+                }
                 val content = msgObj.optString("content").trim().ifBlank {
                     if (actions.isNotEmpty()) actions.joinToString(", ") { it.detail } else "Done."
                 }
@@ -1016,20 +1103,40 @@ Rules:
                     )
                 }
 
-                emitStep(onStepUpdate, describeToolStep(name, args))
-                val t0 = System.nanoTime()
-                val result = toolExecutor.executeSuspend(name, args)
-                val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
-                traceStore?.record(
-                    providerLabel = provider.displayName,
-                    toolName = name,
-                    argsJson = args.toString(),
-                    latencyMs = elapsedMs,
-                    success = result.ok,
-                    detail = result.message
-                )
+                val pixelBlock = maybeCheckPixelSafetyNet(name, args, usePro, preferences.getApiKey(AiProvider.GEMINI))
+                val result = if (pixelBlock != null) {
+                    com.vaani.assistant.tools.ToolExecutionResult(
+                        toolName = name,
+                        ok = false,
+                        actionLabel = "Pixel Safety Net",
+                        message = pixelBlock,
+                        payload = JSONObject()
+                            .put("ok", false)
+                            .put("verified", false)
+                            .put("error_category", "target_occupied")
+                            .put("message", pixelBlock)
+                    )
+                } else {
+                    emitStep(onStepUpdate, describeToolStep(name, args))
+                    val t0 = System.nanoTime()
+                    toolExecutor.executeSuspend(name, args).also { res ->
+                        val elapsedMs = ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(0L)
+                        traceStore?.record(
+                            providerLabel = provider.displayName,
+                            toolName = name,
+                            argsJson = args.toString(),
+                            latencyMs = elapsedMs,
+                            success = res.ok,
+                            detail = res.message
+                        )
+                    }
+                }
                 actions.add(result.toActionRecord())
-                val safeContent = if (scrubOn) PrivacyScrubber.scrub(result.payload.toString()) else result.payload.toString()
+                val safePayload = if (scrubOn) {
+                    runCatching { JSONObject(PrivacyScrubber.scrub(result.payload.toString())) }.getOrDefault(result.payload)
+                } else result.payload
+                attachRecoveryHint(stagnation, stepIdx + 1, name, args, result, safePayload)
+                val safeContent = safePayload.toString()
                 messages.put(
                     JSONObject()
                         .put("role", "tool")
@@ -1075,6 +1182,7 @@ Rules:
             val count = args.optJSONArray("steps")?.length() ?: 1
             "Running $count phone step(s)…"
         }
+        "click_sequence" -> "Rapid burst tap…"
         "read_screen" -> "Reading screen…"
         "tap_element" -> "Tapping '${args.optString("target_text").ifBlank { "button" }.take(20)}'…"
         "double_tap_screen", "instagram_like_post" -> "Liking post…"
@@ -1120,5 +1228,121 @@ Rules:
         val err = json.optJSONObject("error")
         if (err != null) return err.optString("message", err.toString())
         return json.optString("message", "Unknown API error")
+    }
+
+    // ─── ARTEMIS-Grade Reliability Helpers (v19.3) ──────────────────────
+
+    private fun isComplexTaskText(raw: String): Boolean {
+        val low = raw.lowercase()
+        return listOf(
+            " aur ", " और ", " and ", " then ", " फिर ", " phir ", " search bar",
+            " सर्च बार", "bhejo", "भेजो", "comment", "कमेंट", "screen", "स्क्रीन",
+            "dekh", "देख", "likho", "लिखो", "type", "टाइप", "select", "click", "tap"
+        ).any { low.contains(it) } || raw.length > 60
+    }
+
+    private fun shouldUseProMode(isComplexTask: Boolean): Boolean = when (preferences.phoneEngineMode) {
+        PhoneEngineMode.FLASH -> false
+        PhoneEngineMode.PRO -> true
+        PhoneEngineMode.AUTO -> isComplexTask
+    }
+
+    private fun hasMutatingUiAction(actions: List<ToolActionRecord>): Boolean =
+        actions.any { it.toolName in UI_MUTATING_TOOLS }
+
+    private fun attachRecoveryHint(
+        stagnation: StagnationTracker,
+        stepNumber: Int,
+        name: String,
+        args: JSONObject,
+        result: com.vaani.assistant.tools.ToolExecutionResult,
+        payload: JSONObject
+    ) {
+        val evidence = mutableMapOf<String, String>()
+        payload.optString("occupant").takeIf { it.isNotBlank() }?.let { evidence["occupant"] = it }
+        if (payload.has("healed_cx_pct") && payload.has("healed_cy_pct")) {
+            evidence["new_pct"] = "${payload.optInt("healed_cx_pct")},${payload.optInt("healed_cy_pct")}"
+        }
+        val hint = stagnation.record(
+            stepNumber = stepNumber,
+            toolName = name,
+            args = args,
+            ok = result.ok,
+            verified = payload.optBoolean("verified", result.ok),
+            category = payload.optString("error_category", if (result.ok) "none" else "exec_error"),
+            reason = result.message,
+            screenSig = payload.optString("screen_fp"),
+            evidence = evidence
+        )
+        if (hint != null) {
+            payload.put("recovery_hint", hint)
+        }
+    }
+
+    /**
+     * Pro Mode Pixel Safety Net modeled on ARTEMIS pixel_safety_net.md:
+     * Compares Reference screenshot vs live screen via fast gemini-3.5-flash-lite before firing
+     * a blind coordinate tap_at_percent. Fails open on network errors so usability never degrades.
+     */
+    private suspend fun maybeCheckPixelSafetyNet(
+        toolName: String,
+        args: JSONObject,
+        usePro: Boolean,
+        geminiApiKey: String
+    ): String? {
+        if (!usePro || toolName != "tap_at_percent" || geminiApiKey.isBlank()) return null
+        val svc = VaaniAccessibilityService.instance ?: return null
+        val refB64 = svc.lastScreenshotBase64 ?: return null
+        val curB64 = svc.captureFreshRawScreenshotBase64(targetWidth = 540, quality = 60) ?: return null
+        val xPct = args.optInt("x_pct", 50)
+        val yPct = args.optInt("y_pct", 50)
+        val lbl = args.optString("label").ifBlank { "target" }
+        return runCatching {
+            val prompt = "Image 1 is the reference screen where the agent chose '$lbl' at ($xPct%, $yPct%). " +
+                "Image 2 is the live screen right now. Is that exact control (or expected open surface) still visible and unobstructed at ($xPct%, $yPct%)? " +
+                "Reply ONLY raw JSON: {\"is_present\": boolean, \"reasoning\": \"under 20 words\"}"
+            val reqBody = JSONObject()
+                .put(
+                    "contents",
+                    JSONArray().put(
+                        JSONObject().put("role", "user").put(
+                            "parts",
+                            JSONArray()
+                                .put(JSONObject().put("text", prompt))
+                                .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", refB64)))
+                                .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", curB64)))
+                        )
+                    )
+                )
+                .put("generationConfig", JSONObject().put("temperature", 0.0).put("maxOutputTokens", 120))
+            val ep = "${AiProvider.GEMINI.baseUrl}/models/gemini-3.5-flash-lite:generateContent"
+            val resp = postJson(ep, reqBody, mapOf("x-goog-api-key" to geminiApiKey))
+            val rawText = resp.optJSONArray("candidates")
+                ?.optJSONObject(0)
+                ?.optJSONObject("content")
+                ?.optJSONArray("parts")
+                ?.optJSONObject(0)
+                ?.optString("text")
+                .orEmpty()
+                .trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            val verdict = JSONObject(rawText)
+            if (!verdict.optBoolean("is_present", true)) {
+                "Pixel Safety Net blocked tap ($xPct%, $yPct%) for '$lbl': ${verdict.optString("reasoning", "Target changed or popup covering it.")}. Call look_at_screen again."
+            } else null
+        }.getOrNull()
+    }
+
+    companion object {
+        private val UI_MUTATING_TOOLS = setOf(
+            "tap_element", "tap_at_percent", "type_text", "phone_act",
+            "in_app_search", "click_sequence", "scroll_screen", "open_app", "web_search"
+        )
+        private const val PRO_VERIFY_PROMPT =
+            "[PRO VERIFY] Before finishing, confirm from your latest observed screen that the user's FULL goal is completely done. " +
+                "If already verified on screen, give your final reply now. Otherwise run the missing step."
     }
 }

@@ -308,8 +308,17 @@ object ToolRegistry {
             )
         ),
         ToolSpec(
+            name = "click_sequence",
+            description = "Execute 2-4 rapid coordinate taps back-to-back (50-100ms apart) in ONE atomic burst so auto-fading menus, video controls, or transient popups never dismiss before the second tap.",
+            params = listOf(
+                ToolParam("points_csv", "string", "Semicolon-separated percent pairs 'x1,y1;x2,y2' (e.g. '50,45;88,22').", required = true),
+                ToolParam("gap_ms", "integer", "Delay between taps in ms (30-250, default 65)."),
+                ToolParam("label", "string", "Short label describing the sequence (e.g. 'Wake video controls & mute').")
+            )
+        ),
+        ToolSpec(
             name = "phone_act",
-            description = "FAST BATCH PHONE ENGINE: Execute 1 to 8 sequential screen steps in ONE call (tap, type, double_tap, scroll, scroll_until, key, open, wait, copy, paste). Each step is proven via live Accessibility events; stops immediately at the first failure and ALWAYS returns the fresh compact screen snapshot or delta.",
+            description = "FAST BATCH PHONE ENGINE: Execute 1 to 8 sequential screen steps in ONE call (tap, tap_xy, click_sequence, type, double_tap, scroll, scroll_until, key, open, wait, copy, paste). Each step is XML safety-checked & proven via live Accessibility events; stops immediately at the first failure and ALWAYS returns the fresh compact screen snapshot or delta.",
             customOpenAiSchema = phoneActSchema(upperCase = false, compact = false),
             customGeminiSchema = phoneActSchema(upperCase = true, compact = false)
         )
@@ -330,7 +339,7 @@ object ToolRegistry {
         }
 
         val stepProps = JSONObject()
-            .put("act", prop(tStr, "Step action.", listOf("tap", "type", "double_tap", "scroll", "scroll_until", "key", "open", "wait", "copy", "paste")))
+            .put("act", prop(tStr, "Step action.", listOf("tap", "tap_xy", "click_sequence", "type", "double_tap", "scroll", "scroll_until", "key", "open", "wait", "copy", "paste")))
             .put("element", prop(tInt, "Element id from latest screen."))
             .put("find", prop(tStr, "Visible text/desc to match (auto-waits briefly if appearing)."))
             .put("text", prop(tStr, "Text to type."))
@@ -342,8 +351,9 @@ object ToolRegistry {
             .put("app", prop(tStr, "open: app name to launch."))
             .put("seconds", prop(tInt, "wait seconds (1-5)."))
             .put("name", prop(tStr, "copy/paste slot name."))
-            .put("x_pct", prop(tInt, "double_tap horizontal percent 5-95."))
-            .put("y_pct", prop(tInt, "double_tap vertical percent 5-95."))
+            .put("x_pct", prop(tInt, "tap_xy/double_tap horizontal percent 1-99."))
+            .put("y_pct", prop(tInt, "tap_xy/double_tap vertical percent 1-99."))
+            .put("points_csv", prop(tStr, "click_sequence percent pairs 'x1,y1;x2,y2'."))
 
         val stepSchema = JSONObject()
             .put("type", tObj)
@@ -404,7 +414,7 @@ object ToolRegistry {
         "open_app", "set_flashlight", "set_volume", "set_brightness", "get_device_status",
         "set_alarm", "set_timer", "lookup_contact", "make_call", "send_whatsapp_message",
         "media_control", "web_search", "in_app_search", "read_screen", "tap_element",
-        "type_text", "scroll_screen", "global_action", "read_notifications", "save_note",
+        "type_text", "scroll_screen", "global_action", "read_notifications", "save_note", "click_sequence",
         "remember_fact", "calculate", "open_map_navigation", "open_website", "phone_act"
     )
 

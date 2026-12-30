@@ -175,6 +175,14 @@ class AppPreferences(private val context: Context) {
         get() = prefs.getBoolean(KEY_DUAL_BRAIN, true)
         set(value) = prefs.edit().putBoolean(KEY_DUAL_BRAIN, value).apply()
 
+    var phoneEngineMode: com.vaani.assistant.data.model.PhoneEngineMode
+        get() {
+            val raw = prefs.getString(KEY_PHONE_ENGINE_MODE, com.vaani.assistant.data.model.PhoneEngineMode.AUTO.name)
+            return com.vaani.assistant.data.model.PhoneEngineMode.entries.firstOrNull { it.name == raw }
+                ?: com.vaani.assistant.data.model.PhoneEngineMode.AUTO
+        }
+        set(value) = prefs.edit().putString(KEY_PHONE_ENGINE_MODE, value.name).apply()
+
     var whisperSttEnabled: Boolean
         get() = prefs.getBoolean(KEY_WHISPER_STT, true)
         set(value) = prefs.edit().putBoolean(KEY_WHISPER_STT, value).apply()
@@ -451,6 +459,7 @@ class AppPreferences(private val context: Context) {
         private const val KEY_MIGRATED_V15_ATELIER = "ui_v15_atelier_migrated"
         private const val KEY_MIGRATED_V13_MINI_VOICE = "voice_v13_mini_migrated"
         private const val KEY_DUAL_BRAIN = "ai_dual_brain_mode"
+        private const val KEY_PHONE_ENGINE_MODE = "ai_phone_engine_mode"
         private const val KEY_WHISPER_STT = "voice_whisper_stt_enabled"
         private const val KEY_LIVE_CALL_MODE = "voice_gemini_live_call_mode"
         private const val KEY_VOICE_STYLE = "voice_style_preset"

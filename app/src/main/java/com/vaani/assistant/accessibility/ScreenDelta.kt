@@ -128,6 +128,8 @@ object ScreenDelta {
         el.optString("desc").takeIf { it.isNotBlank() }?.let { copy.put("desc", it.take(56)) }
         el.optString("hint").takeIf { it.isNotBlank() }?.let { copy.put("hint", it.take(36)) }
         el.optString("state").takeIf { it.isNotBlank() }?.let { copy.put("state", it.take(28)) }
+        el.optString("res_id").takeIf { it.isNotBlank() }?.let { copy.put("res_id", it.take(32)) }
+        if (el.optBoolean("overlapped")) copy.put("overlapped", true)
         if (el.optBoolean("editable")) copy.put("editable", true)
         if (el.optBoolean("clickable")) copy.put("clickable", true)
         if (el.optBoolean("scrollable")) copy.put("scrollable", true)
