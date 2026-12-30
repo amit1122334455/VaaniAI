@@ -320,6 +320,7 @@ object ActionSafetyNet {
                 .minByOrNull { it.bounds.area }
             if (occupant != null) {
                 val isFullScreen = occupant.bounds.width >= w - 10 && occupant.bounds.height >= h - 10
+                val isGiantFeedCard = occupant.bounds.width >= w - 10 && occupant.bounds.height >= (h * 0.45).toInt()
                 val hasContent = occupant.combinedLabel.isNotBlank() || occupant.resourceId.isNotBlank()
                 val giantUnlabeledContainer = !hasContent && !occupant.isInteractive &&
                     target.bounds != null &&
@@ -330,7 +331,7 @@ object ActionSafetyNet {
                         it.isInteractive &&
                         !(it.bounds.width >= w - 10 && it.bounds.height >= h - 10)
                 }
-                if (!isFullScreen && !giantUnlabeledContainer && (hasContent || anyInteractiveAtPoint)) {
+                if (!isFullScreen && !isGiantFeedCard && !giantUnlabeledContainer && (hasContent || anyInteractiveAtPoint)) {
                     val label = occupant.combinedLabel.ifBlank { shortResourceId(occupant.resourceId) }.ifBlank { "interactive element" }
                     return SafetyVerdict(
                         passed = false,
