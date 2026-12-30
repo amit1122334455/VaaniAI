@@ -320,16 +320,17 @@ object ActionSafetyNet {
                 .minByOrNull { it.bounds.area }
             if (occupant != null) {
                 val isFullScreen = occupant.bounds.width >= w - 10 && occupant.bounds.height >= h - 10
-                val giantContainer = target.bounds != null &&
+                val hasContent = occupant.combinedLabel.isNotBlank() || occupant.resourceId.isNotBlank()
+                val giantUnlabeledContainer = !hasContent && !occupant.isInteractive &&
+                    target.bounds != null &&
                     target.bounds.area > 0L &&
                     occupant.bounds.area > target.bounds.area * 3L
-                val hasContent = occupant.combinedLabel.isNotBlank() || occupant.resourceId.isNotBlank()
                 val anyInteractiveAtPoint = usable.any {
                     it.bounds.contains(origX, origY) &&
                         it.isInteractive &&
                         !(it.bounds.width >= w - 10 && it.bounds.height >= h - 10)
                 }
-                if (!isFullScreen && !giantContainer && (hasContent || anyInteractiveAtPoint)) {
+                if (!isFullScreen && !giantUnlabeledContainer && (hasContent || anyInteractiveAtPoint)) {
                     val label = occupant.combinedLabel.ifBlank { shortResourceId(occupant.resourceId) }.ifBlank { "interactive element" }
                     return SafetyVerdict(
                         passed = false,
@@ -379,8 +380,9 @@ object ActionSafetyNet {
                 val otherFullScreen = other.bounds.width >= w - 10 && other.bounds.height >= h - 10
                 if (otherFullScreen) continue
                 if (!other.isInteractive && other.combinedLabel.isBlank()) continue
-                // Skip strict parent-child nesting
-                if (other.bounds.isStrictlyInside(c.bounds) || c.bounds.isStrictlyInside(other.bounds)) continue
+                // Skip when `c` is a smaller child inside an outer container, or when a non-interactive label sits inside `c`
+                if (c.bounds.isStrictlyInside(other.bounds)) continue
+                if (other.bounds.isStrictlyInside(c.bounds) && !other.isInteractive && other.windowLayer == c.windowLayer) continue
                 if (other.bounds.contains(cx, cy)) {
                     overlapped.add(i)
                     break
