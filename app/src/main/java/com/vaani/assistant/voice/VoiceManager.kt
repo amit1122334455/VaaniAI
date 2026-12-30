@@ -129,7 +129,7 @@ class VoiceManager(
             _rmsLevel.value = 0f
             _isListening.value = true
             whisperJob = sttScope.launch {
-                val res = whisperStt.recordAndTranscribe(groqKey, languageCode) { rms ->
+                val res = whisperStt.recordAndTranscribe(groqKey, languageCode, context) { rms ->
                     _rmsLevel.value = rms
                 }
                 _isListening.value = false

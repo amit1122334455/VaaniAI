@@ -424,25 +424,39 @@ class GeminiLiveClient(
 
             val shortBuf = ShortArray(800) // ~50ms low-latency chunks at 16kHz
             val byteBuf = ByteArray(shortBuf.size * 2)
+            val silenceBytes = ByteArray(shortBuf.size * 2)
+            val neuralVad = SileroVadEngine.open(context)
+            var lastSpeechAtMs = 0L
+            val streamStartMs = System.currentTimeMillis()
             try {
                 rec.startRecording()
                 while (isActive && active) {
                     val read = rec.read(shortBuf, 0, shortBuf.size)
                     if (read > 0) {
+                        val nowMs = System.currentTimeMillis()
+                        val decision = neuralVad.analyze(shortBuf, read, nowMs - streamStartMs)
+                        if (decision.isSpeech) lastSpeechAtMs = nowMs
+                        // Keep streaming real mic during speech + 700ms hangover; send quiet silence during steady noise/music
+                        val sendLiveAudio = !neuralVad.isNeuralActive || decision.isSpeech || (nowMs - lastSpeechAtMs) <= 700L
                         if (!_isSpeaking.value) {
-                            _audioLevel.value = GeminiLiveProtocol.pcmRmsNormalized(shortBuf, read)
+                            _audioLevel.value = if (sendLiveAudio) GeminiLiveProtocol.pcmRmsNormalized(shortBuf, read) else 0f
                         }
-                        ByteBuffer.wrap(byteBuf, 0, read * 2)
-                            .order(ByteOrder.LITTLE_ENDIAN)
-                            .asShortBuffer()
-                            .put(shortBuf, 0, read)
-                        val b64 = Base64.encodeToString(byteBuf, 0, read * 2, Base64.NO_WRAP)
+                        val b64 = if (sendLiveAudio) {
+                            ByteBuffer.wrap(byteBuf, 0, read * 2)
+                                .order(ByteOrder.LITTLE_ENDIAN)
+                                .asShortBuffer()
+                                .put(shortBuf, 0, read)
+                            Base64.encodeToString(byteBuf, 0, read * 2, Base64.NO_WRAP)
+                        } else {
+                            Base64.encodeToString(silenceBytes, 0, read * 2, Base64.NO_WRAP)
+                        }
                         webSocket?.send(GeminiLiveProtocol.buildAudioChunkMessage(b64).toString())
                     }
                 }
             } catch (_: Exception) {
                 // Socket or mic closed
             } finally {
+                runCatching { neuralVad.close() }
                 releaseMic()
             }
         }

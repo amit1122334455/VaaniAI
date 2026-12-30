@@ -12,8 +12,8 @@ android {
         applicationId = "com.vaani.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 49
-        versionName = "19.0.0"
+        versionCode = 50
+        versionName = "19.1.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -75,6 +75,7 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    implementation(libs.onnxruntime.android)
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)

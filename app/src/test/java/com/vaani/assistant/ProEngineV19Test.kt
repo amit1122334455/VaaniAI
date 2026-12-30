@@ -149,4 +149,38 @@ class ProEngineV19Test {
         assertNull(ApiKeyValidator.validateProviderKey(AiProvider.OPENAI, "sk-proj-test"))
         assertNotNull(ApiKeyValidator.validateProviderKey(AiProvider.DEEPSEEK, "sk-ant-wrong"))
     }
+
+    @Test
+    fun sileroFrameBufferCarriesExact64SampleContextAnd512Window() {
+        val buf = com.vaani.assistant.voice.SileroFrameBuffer(windowSize = 512, contextSize = 64)
+        val seenFrames = mutableListOf<FloatArray>()
+        val chunk1 = ShortArray(300) { 1000 }
+        val r1 = buf.feed(chunk1, chunk1.size) { f -> seenFrames.add(f.copyOf()); 0.25f }
+        assertEquals(-1f, r1, 0.001f)
+        assertEquals(0, seenFrames.size)
+
+        val chunk2 = ShortArray(300) { 2000 }
+        val r2 = buf.feed(chunk2, chunk2.size) { f -> seenFrames.add(f.copyOf()); 0.80f }
+        assertEquals(0.80f, r2, 0.001f)
+        assertEquals(1, seenFrames.size)
+        assertEquals(576, seenFrames[0].size)
+        // First 64 context samples start at 0f; sample 64 is first sample of chunk1
+        assertEquals(0f, seenFrames[0][0], 0.0001f)
+        assertEquals(1000f / 32768f, seenFrames[0][64], 0.001f)
+        // Next frame should carry last 64 samples of chunk2 (2000f/32768f) in its prefix!
+        val chunk3 = ShortArray(424) { 3000 }
+        buf.feed(chunk3, chunk3.size) { f -> seenFrames.add(f.copyOf()); 0.50f }
+        assertEquals(2, seenFrames.size)
+        assertEquals(2000f / 32768f, seenFrames[1][0], 0.001f)
+        assertEquals(2000f / 32768f, seenFrames[1][64], 0.001f)
+    }
+
+    @Test
+    fun shizukuEscapingAndUnicodeDetectionAreSafe() {
+        val bridge = com.vaani.assistant.shizuku.VaaniShizukuBridge
+        assertEquals("hello%sworld", bridge.escapeForInputText("hello world"))
+        assertEquals("a\\&b\\$c\\'d", bridge.escapeForInputText("a&b\$c'd"))
+        assertTrue(bridge.isPureAscii("Hello Bhumika 123!"))
+        assertFalse(bridge.isPureAscii("नमस्ते भूमिका"))
+    }
 }

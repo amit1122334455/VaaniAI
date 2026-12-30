@@ -1261,7 +1261,7 @@ private fun StudioAiTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Optimization & Safety", badge = "v19.0", badgeTint = VaaniColors.Sage)
+        StudioSectionHeader("Optimization & Safety", badge = "v19.1", badgeTint = VaaniColors.Sage)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1757,7 +1757,7 @@ private fun StudioInfoTab(
                 color = VaaniColors.Bone
             )
             Spacer(Modifier.height(6.dp))
-            StudioBadge(text = "VERSION 19.0 • PRO ENGINE", tint = VaaniColors.DustyRed)
+            StudioBadge(text = "VERSION 19.1 • NEURAL VAD", tint = VaaniColors.DustyRed)
             Spacer(Modifier.height(14.dp))
             Text(
                 text = "Made with AmmuAicreation",
@@ -1791,13 +1791,13 @@ private fun StudioInfoTab(
             StudioInsetDivider()
             InfoRow("Platform", "Android 8.0+ (Kotlin & Compose)")
             StudioInsetDivider()
-            InfoRow("Voice Engine", "Real-Time Native Audio")
+            InfoRow("Voice Engine", "Gemini Live • Silero VAD • Sarvam")
             StudioInsetDivider()
             InfoRow("AI Models", "Gemini • Claude • OpenAI • DeepSeek • Groq")
             StudioInsetDivider()
             InfoRow("Shared Access", "Personal Keys or Cloud Proxy")
             StudioInsetDivider()
-            InfoRow("Release", "v19.0.0 (build 49)")
+            InfoRow("Release", "v19.1.0 (build 50)")
         }
 
         // Privacy & Trust Card

@@ -43,7 +43,16 @@ import java.util.concurrent.atomic.AtomicLong
  */
 class VaaniAccessibilityService : AccessibilityService() {
 
+    private data class TargetRef(
+        val text: String,
+        val desc: String,
+        val hint: String,
+        val cxPct: Int,
+        val cyPct: Int
+    )
+
     private val nodeCache = ConcurrentHashMap<Int, AccessibilityNodeInfo>()
+    private val targetRefs = ConcurrentHashMap<Int, TargetRef>()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var autoScrollJob: Job? = null
 
@@ -207,6 +216,41 @@ class VaaniAccessibilityService : AccessibilityService() {
 
     private fun clearNodeCache() {
         nodeCache.clear()
+        targetRefs.clear()
+    }
+
+    /**
+     * Adaptive target resolution: refreshes cached node, and if detached/stale after an animation,
+     * re-finds the live node matching saved (text/desc/hint) inside [root].
+     */
+    private fun resolveLiveNode(
+        root: AccessibilityNodeInfo,
+        nodeId: Int?,
+        targetText: String,
+        editableOnly: Boolean = false
+    ): AccessibilityNodeInfo? {
+        if (nodeId != null) {
+            val cached = nodeCache[nodeId]
+            if (cached != null) {
+                val refreshed = runCatching { cached.refresh() }.getOrDefault(false)
+                val rect = Rect()
+                if (refreshed) cached.getBoundsInScreen(rect)
+                if (refreshed && rect.width() > 0 && rect.height() > 0 && (!editableOnly || cached.isEditable)) {
+                    return cached
+                }
+            }
+            val ref = targetRefs[nodeId]
+            if (ref != null) {
+                val query = ref.text.ifBlank { ref.desc }.ifBlank { ref.hint }
+                if (query.isNotBlank()) {
+                    val found = if (editableOnly) findEditableByHint(root, query) else findNodeByText(root, query)
+                    if (found != null) return found
+                }
+            }
+        }
+        return if (targetText.isNotBlank()) {
+            if (editableOnly) findEditableByHint(root, targetText.trim()) else findNodeByText(root, targetText.trim())
+        } else null
     }
 
     private fun isBlockedPackage(pkg: String?): Boolean {
@@ -270,6 +314,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                     nodeCache[id] = node
                     val cxPct = ((rect.centerX().toFloat() / sw) * 100).toInt().coerceIn(0, 100)
                     val cyPct = ((rect.centerY().toFloat() / sh) * 100).toInt().coerceIn(0, 100)
+                    targetRefs[id] = TargetRef(text, desc, hint, cxPct, cyPct)
                     val obj = JSONObject()
                         .put("id", id)
                         .put("cx_pct", cxPct)
@@ -312,11 +357,7 @@ class VaaniAccessibilityService : AccessibilityService() {
             return failJson("Blocked on banking/UPI/wallet app for your safety.")
         }
 
-        val node: AccessibilityNodeInfo? = when {
-            nodeId != null && nodeCache.containsKey(nodeId) -> nodeCache[nodeId]
-            targetText.isNotBlank() -> findNodeByText(root, targetText.trim())
-            else -> null
-        }
+        val node: AccessibilityNodeInfo? = resolveLiveNode(root, nodeId, targetText, editableOnly = false)
 
         if (node == null) {
             return failJson(
@@ -374,6 +415,11 @@ class VaaniAccessibilityService : AccessibilityService() {
             if (!hasValidBounds) return failJson("Element bounds are empty.")
             dispatched = performTapGesture(targetRect.centerX().toFloat(), targetRect.centerY().toFloat())
         }
+        if (!dispatched && hasValidBounds && VaaniShizukuBridge.isReady()) {
+            dispatched = FloatingBubbleService.withTouchPassthrough {
+                VaaniShizukuBridge.tap(targetRect.centerX(), targetRect.centerY())
+            }
+        }
         if (!dispatched) return failJson("Tap gesture failed.")
 
         // Event-driven settle & action verification (proves tap actually landed!)
@@ -412,12 +458,11 @@ class VaaniAccessibilityService : AccessibilityService() {
             return failJson("Blocked on banking/UPI/wallet app for your safety.")
         }
 
-        val target: AccessibilityNodeInfo? = when {
-            nodeId != null && nodeCache.containsKey(nodeId) -> nodeCache[nodeId]
-            fieldHint.isNotBlank() -> findEditableByHint(root, fieldHint.trim())
-            else -> root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
-                ?: findFirstEditable(root)
-        }
+        val target: AccessibilityNodeInfo? = resolveLiveNode(root, nodeId, fieldHint, editableOnly = true)
+            ?: if (nodeId == null && fieldHint.isBlank()) {
+                root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+                    ?: findFirstEditable(root)
+            } else null
 
         if (target == null) {
             return failJson("No text input box found on screen. Tap the input/comment field first.")
@@ -445,7 +490,13 @@ class VaaniAccessibilityService : AccessibilityService() {
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
-        val typed = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        var typed = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        var usedShizukuInput = false
+        if (!typed && VaaniShizukuBridge.isReady()) {
+            // Stubborn Compose/WebView fallback via Shizuku (ASCII input text or Unicode clipboard+KEYCODE_PASTE!)
+            typed = VaaniShizukuBridge.inputText(this, text)
+            usedShizukuInput = typed
+        }
         if (!typed) {
             return failJson("Could not type into the selected input field.")
         }
@@ -511,7 +562,9 @@ class VaaniAccessibilityService : AccessibilityService() {
                 }
             }
         }
-        return okJson("Typed \"${text.take(60)}\"$sendNote.")
+        return okJson("Typed \"${text.take(60)}\"$sendNote${if (usedShizukuInput) " (Shizuku)" else ""}.")
+            .put("verified", typed)
+            .put("via_shizuku", usedShizukuInput)
     }
 
     /**

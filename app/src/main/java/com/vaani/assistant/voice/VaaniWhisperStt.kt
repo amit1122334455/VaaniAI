@@ -1,6 +1,7 @@
 package com.vaani.assistant.voice
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -43,6 +44,7 @@ class VaaniWhisperStt {
     suspend fun recordAndTranscribe(
         groqApiKey: String,
         languageCode: String,
+        context: Context? = null,
         onRms: (Float) -> Unit
     ): Result<String> = withContext(Dispatchers.IO) {
         cancelled = false
@@ -72,7 +74,7 @@ class VaaniWhisperStt {
         val buf = ShortArray(1024)
         var heardSpeech = false
         var silenceMs = 0L
-        val vad = SpeechActivityDetector(sampleRate = sampleRate, initialNoiseFloor = 0.010, hangoverFrames = 3)
+        val vad = SileroVadEngine.open(context)
         val startMs = System.currentTimeMillis()
         var lastChunkMs = startMs
 
@@ -110,6 +112,7 @@ class VaaniWhisperStt {
                 }
             }
         } finally {
+            runCatching { vad.close() }
             runCatching { recorder.stop() }
             runCatching { recorder.release() }
             onRms(0f)

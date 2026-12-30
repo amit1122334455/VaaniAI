@@ -141,4 +141,57 @@ object VaaniShizukuBridge {
 
     suspend fun pressEnter(): Boolean =
         runShell("input keyevent 66")
+
+    suspend fun pressKey(keyCode: Int): Boolean =
+        runShell("input keyevent $keyCode")
+
+    suspend fun pressBack(): Boolean = pressKey(4)
+    suspend fun pressHome(): Boolean = pressKey(3)
+    suspend fun pressTab(): Boolean = pressKey(61)
+    suspend fun pressBackspace(): Boolean = pressKey(67)
+    suspend fun pressPaste(): Boolean = pressKey(279)
+
+    /**
+     * Escapes ASCII text cleanly for POSIX `sh -c` + Android `input text`.
+     * Replaces spaces with `%s` (Android `input text` convention) and escapes shell metacharacters.
+     */
+    fun escapeForInputText(raw: String): String {
+        val sb = StringBuilder()
+        for (ch in raw) {
+            when (ch) {
+                ' ' -> sb.append("%s")
+                '\n' -> sb.append("\\n")
+                '\\', '\'', '"', '`', '$', '&', '|', ';', '(', ')', '<', '>', '*', '?', '[', ']', '#', '!', '~' -> {
+                    sb.append('\\').append(ch)
+                }
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    fun isPureAscii(text: String): Boolean = text.all { it.code in 32..126 || it == '\n' }
+
+    /**
+     * Elevated Shizuku text typing fallback:
+     * - For pure ASCII: uses `input text` directly with safe POSIX escaping.
+     * - For Hindi (Devanagari) / emoji / Unicode: sets clipboard cleanly on main thread and dispatches `KEYCODE_PASTE` (279).
+     */
+    suspend fun inputText(context: Context, rawText: String): Boolean {
+        if (!isReady() || rawText.isEmpty()) return false
+        return if (isPureAscii(rawText) && !rawText.contains('\n')) {
+            runShell("input text ${escapeForInputText(rawText)}")
+        } else {
+            val clipboardOk = withContext(Dispatchers.Main) {
+                runCatching {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("bhumika_input", rawText))
+                    true
+                }.getOrDefault(false)
+            }
+            if (!clipboardOk) return false
+            kotlinx.coroutines.delay(90L)
+            pressPaste()
+        }
+    }
 }
