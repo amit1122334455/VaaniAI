@@ -179,7 +179,7 @@ class ProEngineV19Test {
     fun shizukuEscapingAndUnicodeDetectionAreSafe() {
         val bridge = com.vaani.assistant.shizuku.VaaniShizukuBridge
         assertEquals("hello%sworld", bridge.escapeForInputText("hello world"))
-        assertEquals("a\\&b\\$c\\'d", bridge.escapeForInputText("a&b\$c'd"))
+        assertEquals("a\\&b\\\$c\\'d", bridge.escapeForInputText("a&b\$c'd"))
         assertTrue(bridge.isPureAscii("Hello Bhumika 123!"))
         assertFalse(bridge.isPureAscii("नमस्ते भूमिका"))
     }
