@@ -5,7 +5,6 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
@@ -189,7 +188,7 @@ class GeminiAudioStt {
             } else {
                 "English or Hindi"
             }
-            val b64 = Base64.encodeToString(wavBytes, Base64.NO_WRAP)
+            val b64 = java.util.Base64.getEncoder().encodeToString(wavBytes)
             return JSONObject()
                 .put(
                     "contents",
