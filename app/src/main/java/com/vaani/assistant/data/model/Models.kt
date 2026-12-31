@@ -77,7 +77,7 @@ enum class AiProvider(
 enum class VoiceEngine(val displayName: String, val subtitle: String) {
     SARVAM("Sarvam Indian Voice", "Real sweet Hindi girl • India servers • super fast"),
     ELEVENLABS("ElevenLabs", "Ultra-real voice • needs ElevenLabs key"),
-    GEMINI_TTS("Gemini Cute Voice", "Same Gemini key • laughs, smiles & shy tone"),
+    GEMINI_TTS("Gemini 3.8 Natural Voice", "Same Gemini key • Free Tier • expressive Hindi/English"),
     ANDROID_TTS("Offline Voice", "Fast on-device fallback")
 }
 

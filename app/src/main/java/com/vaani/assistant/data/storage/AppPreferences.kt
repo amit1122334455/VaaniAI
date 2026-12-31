@@ -137,9 +137,23 @@ class AppPreferences(private val context: Context) {
     var voiceEngine: VoiceEngine
         get() {
             val raw = prefs.getString(KEY_VOICE_ENGINE, VoiceEngine.GEMINI_TTS.name)
-            return VoiceEngine.entries.firstOrNull { it.name == raw } ?: VoiceEngine.GEMINI_TTS
+            val resolved = VoiceEngine.entries.firstOrNull { it.name == raw } ?: VoiceEngine.GEMINI_TTS
+            // One-time v19.4 upgrade: move users who have a Gemini key off legacy Sarvam default to Gemini 3.8 natural voice
+            if (!prefs.getBoolean(KEY_MIGRATED_V194_GEMINI_VOICE, false)) {
+                prefs.edit().putBoolean(KEY_MIGRATED_V194_GEMINI_VOICE, true).apply()
+                if (resolved == VoiceEngine.SARVAM && getApiKey(AiProvider.GEMINI).isNotBlank()) {
+                    prefs.edit().putString(KEY_VOICE_ENGINE, VoiceEngine.GEMINI_TTS.name).apply()
+                    return VoiceEngine.GEMINI_TTS
+                }
+            }
+            return resolved
         }
-        set(value) = prefs.edit().putString(KEY_VOICE_ENGINE, value.name).apply()
+        set(value) {
+            prefs.edit()
+                .putString(KEY_VOICE_ENGINE, value.name)
+                .putBoolean(KEY_MIGRATED_V194_GEMINI_VOICE, true)
+                .apply()
+        }
 
     var geminiVoice: GeminiVoice
         get() {
@@ -458,6 +472,7 @@ class AppPreferences(private val context: Context) {
         private const val KEY_MIGRATED_V12_AURORA = "ui_v12_aurora_migrated"
         private const val KEY_MIGRATED_V15_ATELIER = "ui_v15_atelier_migrated"
         private const val KEY_MIGRATED_V13_MINI_VOICE = "voice_v13_mini_migrated"
+        private const val KEY_MIGRATED_V194_GEMINI_VOICE = "voice_v194_gemini38_migrated"
         private const val KEY_DUAL_BRAIN = "ai_dual_brain_mode"
         private const val KEY_PHONE_ENGINE_MODE = "ai_phone_engine_mode"
         private const val KEY_WHISPER_STT = "voice_whisper_stt_enabled"

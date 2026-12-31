@@ -12,8 +12,8 @@ android {
         applicationId = "com.vaani.assistant"
         minSdk = 26
         targetSdk = 35
-        versionCode = 52
-        versionName = "19.3.0"
+        versionCode = 53
+        versionName = "19.4.0"
 
         // Slim modern-phone build (keeps full-speed Silero VAD v6 arm64-v8a; cuts ~56 MB dead ABIs!)
         ndk {

@@ -11,7 +11,7 @@ import org.junit.Test
 class GeminiLiveProtocolTest {
 
     @Test
-    fun setupMessage_containsModelVoiceToolsAndAudioModality() {
+    fun setupMessage_usesGemini38LiveAndOmitsThinkingConfig() {
         val setup = GeminiLiveProtocol.buildSetupMessage(
             model = GeminiLiveProtocol.DEFAULT_LIVE_MODEL,
             voiceName = "Leda",
@@ -19,10 +19,12 @@ class GeminiLiveProtocolTest {
             toolsArray = ToolRegistry.toGeminiToolsArray()
         )
         val inner = setup.getJSONObject("setup")
+        assertEquals("models/gemini-3.8-live", GeminiLiveProtocol.DEFAULT_LIVE_MODEL)
         assertEquals(GeminiLiveProtocol.DEFAULT_LIVE_MODEL, inner.getString("model"))
         val genCfg = inner.getJSONObject("generationConfig")
         assertEquals("AUDIO", genCfg.getJSONArray("responseModalities").getString(0))
-        assertEquals(0, genCfg.getJSONObject("thinkingConfig").getInt("thinkingBudget"))
+        // Official docs: gemini-3.8-live must omit thinkingConfig / thinkingLevel
+        assertTrue(!genCfg.has("thinkingConfig"))
         val voice = genCfg.getJSONObject("speechConfig")
             .getJSONObject("voiceConfig")
             .getJSONObject("prebuiltVoiceConfig")
@@ -35,6 +37,19 @@ class GeminiLiveProtocolTest {
         assertTrue(inner.getJSONArray("tools").length() > 0)
         assertTrue(inner.has("inputAudioTranscription"))
         assertTrue(inner.has("outputAudioTranscription"))
+    }
+
+    @Test
+    fun legacySetupMessage_keepsThinkingBudgetZeroWhenRequested() {
+        val setup = GeminiLiveProtocol.buildSetupMessage(
+            model = GeminiLiveProtocol.LEGACY_LIVE_MODEL,
+            voiceName = "Kore",
+            systemPrompt = "Be helpful",
+            toolsArray = ToolRegistry.toGeminiToolsArray(),
+            disableThinking = true
+        )
+        val genCfg = setup.getJSONObject("setup").getJSONObject("generationConfig")
+        assertEquals(0, genCfg.getJSONObject("thinkingConfig").getInt("thinkingBudget"))
     }
 
     @Test
@@ -59,9 +74,26 @@ class GeminiLiveProtocolTest {
     @Test
     fun realtimeAudioAndToolResponse_encodeExpectedEnvelope() {
         val audio = GeminiLiveProtocol.buildAudioChunkMessage("AAAA")
-        val chunk = audio.getJSONObject("realtimeInput").getJSONArray("mediaChunks").getJSONObject(0)
+        val audioObj = audio.getJSONObject("realtimeInput").getJSONObject("audio")
+        assertEquals("audio/pcm;rate=16000", audioObj.getString("mimeType"))
+        assertEquals("AAAA", audioObj.getString("data"))
+
+        val legacyAudio = GeminiLiveProtocol.buildAudioChunkMessage("CCCC", legacyMediaChunks = true)
+        val chunk = legacyAudio.getJSONObject("realtimeInput").getJSONArray("mediaChunks").getJSONObject(0)
         assertEquals("audio/pcm;rate=16000", chunk.getString("mimeType"))
-        assertEquals("AAAA", chunk.getString("data"))
+        assertEquals("CCCC", chunk.getString("data"))
+
+        val textMsg = GeminiLiveProtocol.buildTextInputMessage("namaste")
+        assertEquals("namaste", textMsg.getJSONObject("realtimeInput").getString("text"))
+
+        assertEquals(
+            "Free quota busy (429) — wait a sec",
+            GeminiLiveProtocol.friendlyDisconnectReason("HTTP 429: RESOURCE_EXHAUSTED")
+        )
+        assertEquals(
+            "Invalid Gemini key — check Studio",
+            GeminiLiveProtocol.friendlyDisconnectReason("HTTP 401: invalid API key")
+        )
 
         val toolResp = GeminiLiveProtocol.buildToolResponseMessage(
             callId = "call_1",

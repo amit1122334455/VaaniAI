@@ -301,7 +301,7 @@ class ExpressiveVoiceEngine(
         return true
     }
 
-    // ─── Gemini 2.5 Native Expressive TTS (PCM 24kHz + True Lip-Sync) ───
+    // ─── Gemini 3.8 Native Expressive TTS (Interactions API + WAV PCM Lip-Sync) ───
 
     private suspend fun tryGeminiTts(
         text: String,
@@ -310,16 +310,76 @@ class ExpressiveVoiceEngine(
         errors: MutableList<String>
     ): Boolean {
         val stylePrompt = buildEmotionStylePrompt(emotion)
-        val prompt = "$stylePrompt\nSay this naturally: $text"
         val voiceName = preferences.geminiVoice.apiName
+        var lastError = "Gemini TTS failed"
 
-        val body = JSONObject()
+        // Primary: Gemini 3.8 TTS via /v1beta/interactions (Free Tier, verbatim transcript separated from style metadata)
+        val interactionModels = listOf(
+            GeminiTtsProtocol.PRIMARY_TTS_MODEL,     // gemini-3.8-flash-lite-tts (lowest latency conversational)
+            GeminiTtsProtocol.EXPRESSIVE_TTS_MODEL   // gemini-3.8-flash-tts (studio-grade expressive fallback)
+        )
+        for (modelId in interactionModels) {
+            val payload = GeminiTtsProtocol.buildInteractionsRequest(
+                model = modelId,
+                verbatimText = text,
+                stylePrompt = stylePrompt,
+                voiceName = voiceName
+            )
+            val audioPair = runCatching {
+                val req = Request.Builder()
+                    .url(GeminiTtsProtocol.INTERACTIONS_URL)
+                    .header("x-goog-api-key", apiKey)
+                    .post(payload.toString().toRequestBody(jsonMedia))
+                    .build()
+
+                http.newCall(req).execute().use { res ->
+                    val raw = res.body?.string().orEmpty()
+                    if (!res.isSuccessful) {
+                        val apiMsg = runCatching { JSONObject(raw).optJSONObject("error")?.optString("message") }.getOrNull()
+                        lastError = "Gemini TTS HTTP ${res.code}${if (!apiMsg.isNullOrBlank()) ": ${apiMsg.take(60)}" else ""}"
+                        return@use null
+                    }
+                    val extracted = GeminiTtsProtocol.extractAudioFromInteractionsResponse(raw)
+                    if (extracted == null) {
+                        lastError = "Gemini 3.8 TTS returned no audio"
+                        return@use null
+                    }
+                    val rawBytes = Base64.decode(extracted.first, Base64.DEFAULT)
+                    if (rawBytes.size < 64) {
+                        lastError = "Gemini 3.8 TTS audio empty"
+                        return@use null
+                    }
+                    rawBytes to extracted.second
+                }
+            }.getOrElse {
+                lastError = "Gemini TTS error: ${it.message?.take(55) ?: "network"}"
+                null
+            }
+
+            if (audioPair != null) {
+                val (bytes, mimeType) = audioPair
+                val pcmPair = GeminiTtsProtocol.extractPcmFromWav(bytes)
+                _voiceStatus.value = "Playing: Gemini 3.8 Voice ($voiceName)"
+                if (pcmPair != null) {
+                    playPcmWithLipSync(pcmPair.first, pcmPair.second)
+                } else {
+                    val ext = if (mimeType.contains("mp3", true) || mimeType.contains("mpeg", true)) "mp3" else "wav"
+                    val file = File(context.cacheDir, "vaani_gem38_${System.currentTimeMillis()}.$ext")
+                    file.writeBytes(bytes)
+                    playMp3File(file)
+                }
+                return true
+            }
+        }
+
+        // Legacy fallback: generateContent endpoint for older keys/regions
+        val legacyBody = JSONObject()
             .put(
                 "contents",
                 JSONArray().put(
                     JSONObject().put(
                         "parts",
-                        JSONArray().put(JSONObject().put("text", prompt))
+                        JSONArray().put(JSONObject().put("text", "$stylePrompt\nSay this naturally: $text"))
                     )
                 )
             )
@@ -339,66 +399,53 @@ class ExpressiveVoiceEngine(
                     )
             )
 
-        // Try current & fallback Gemini TTS model identifiers with x-goog-api-key header (supports AQ. & AIza keys)
-        val modelsToTry = listOf(
-            "gemini-2.5-flash-tts",
-            "gemini-3.1-flash-tts",
-            "gemini-2.5-flash-preview-tts"
-        )
-        var lastError = "Gemini TTS failed"
+        val pcmPair = runCatching {
+            val url = "${AiProvider.GEMINI.baseUrl}/models/${GeminiTtsProtocol.LEGACY_TTS_MODEL}:generateContent"
+            val req = Request.Builder()
+                .url(url)
+                .header("x-goog-api-key", apiKey)
+                .post(legacyBody.toString().toRequestBody(jsonMedia))
+                .build()
 
-        for (modelId in modelsToTry) {
-            val pcmPair = runCatching {
-                val url = "${AiProvider.GEMINI.baseUrl}/models/$modelId:generateContent"
-                val req = Request.Builder()
-                    .url(url)
-                    .header("x-goog-api-key", apiKey)
-                    .post(body.toString().toRequestBody(jsonMedia))
-                    .build()
-
-                http.newCall(req).execute().use { res ->
-                    val raw = res.body?.string().orEmpty()
-                    if (!res.isSuccessful) {
-                        val apiMsg = runCatching { JSONObject(raw).optJSONObject("error")?.optString("message") }.getOrNull()
-                        lastError = "Gemini HTTP ${res.code}${if (!apiMsg.isNullOrBlank()) ": ${apiMsg.take(60)}" else ""}"
-                        return@use null
-                    }
-                    val json = JSONObject(raw)
-                    val candidates = json.optJSONArray("candidates") ?: return@use null
-                    if (candidates.length() == 0) return@use null
-                    val parts = candidates.getJSONObject(0)
-                        .optJSONObject("content")
-                        ?.optJSONArray("parts") ?: return@use null
-
-                    var audioDataBase64: String? = null
-                    var mimeType = "audio/L16;rate=24000"
-                    for (i in 0 until parts.length()) {
-                        val inline = parts.getJSONObject(i).optJSONObject("inlineData")
-                        if (inline != null) {
-                            audioDataBase64 = inline.optString("data")
-                            mimeType = inline.optString("mimeType", mimeType)
-                            break
-                        }
-                    }
-                    if (audioDataBase64.isNullOrBlank()) {
-                        lastError = "Gemini returned no audio data"
-                        return@use null
-                    }
-
-                    val pcmBytes = Base64.decode(audioDataBase64, Base64.DEFAULT)
-                    val sampleRate = Regex("rate=(\\d+)").find(mimeType)?.groupValues?.get(1)?.toIntOrNull() ?: 24000
-                    pcmBytes to sampleRate
+            http.newCall(req).execute().use { res ->
+                val raw = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    val apiMsg = runCatching { JSONObject(raw).optJSONObject("error")?.optString("message") }.getOrNull()
+                    lastError = "Gemini HTTP ${res.code}${if (!apiMsg.isNullOrBlank()) ": ${apiMsg.take(60)}" else ""}"
+                    return@use null
                 }
-            }.getOrElse {
-                lastError = "Gemini error: ${it.message?.take(55) ?: "network"}"
-                null
-            }
+                val json = JSONObject(raw)
+                val candidates = json.optJSONArray("candidates") ?: return@use null
+                if (candidates.length() == 0) return@use null
+                val parts = candidates.getJSONObject(0)
+                    .optJSONObject("content")
+                    ?.optJSONArray("parts") ?: return@use null
 
-            if (pcmPair != null) {
-                _voiceStatus.value = "Playing: Gemini Cute Voice ($voiceName)"
-                playPcmWithLipSync(pcmPair.first, pcmPair.second)
-                return true
+                var audioDataBase64: String? = null
+                var mimeType = "audio/L16;rate=24000"
+                for (i in 0 until parts.length()) {
+                    val inline = parts.getJSONObject(i).optJSONObject("inlineData")
+                    if (inline != null) {
+                        audioDataBase64 = inline.optString("data")
+                        mimeType = inline.optString("mimeType", mimeType)
+                        break
+                    }
+                }
+                if (audioDataBase64.isNullOrBlank()) return@use null
+
+                val pcmBytes = Base64.decode(audioDataBase64, Base64.DEFAULT)
+                val sampleRate = Regex("rate=(\\d+)").find(mimeType)?.groupValues?.get(1)?.toIntOrNull() ?: 24000
+                pcmBytes to sampleRate
             }
+        }.getOrElse {
+            lastError = "Gemini error: ${it.message?.take(55) ?: "network"}"
+            null
+        }
+
+        if (pcmPair != null) {
+            _voiceStatus.value = "Playing: Gemini Voice ($voiceName)"
+            playPcmWithLipSync(pcmPair.first, pcmPair.second)
+            return true
         }
 
         errors.add(lastError)

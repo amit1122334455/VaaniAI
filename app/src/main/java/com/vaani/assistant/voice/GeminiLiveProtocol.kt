@@ -28,8 +28,9 @@ sealed interface LiveServerEvent {
  * Kept Android-free so unit tests verify every frame format directly.
  */
 object GeminiLiveProtocol {
-    const val DEFAULT_LIVE_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025"
-    const val FALLBACK_LIVE_MODEL = "models/gemini-2.5-flash-native-audio-latest"
+    const val DEFAULT_LIVE_MODEL = "models/gemini-3.8-live"
+    const val FALLBACK_LIVE_MODEL = "models/gemini-3.1-flash-live-preview"
+    const val LEGACY_LIVE_MODEL = "models/gemini-2.5-flash-native-audio-preview-12-2025"
     const val INPUT_SAMPLE_RATE = 16000
     const val OUTPUT_SAMPLE_RATE = 24000
 
@@ -42,7 +43,7 @@ object GeminiLiveProtocol {
         systemPrompt: String,
         toolsArray: JSONArray,
         enableTranscriptions: Boolean = true,
-        disableThinking: Boolean = true,
+        disableThinking: Boolean = false,
         enableFastVad: Boolean = true
     ): JSONObject {
         val genConfig = JSONObject()
@@ -117,18 +118,55 @@ object GeminiLiveProtocol {
             .put("message", payload.optString("message").take(80))
     }
 
-    fun buildAudioChunkMessage(base64Pcm16k: String): JSONObject =
-        JSONObject().put(
-            "realtimeInput",
+    fun buildAudioChunkMessage(base64Pcm16k: String, legacyMediaChunks: Boolean = false): JSONObject =
+        if (legacyMediaChunks) {
             JSONObject().put(
-                "mediaChunks",
-                JSONArray().put(
+                "realtimeInput",
+                JSONObject().put(
+                    "mediaChunks",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("mimeType", "audio/pcm;rate=$INPUT_SAMPLE_RATE")
+                            .put("data", base64Pcm16k)
+                    )
+                )
+            )
+        } else {
+            JSONObject().put(
+                "realtimeInput",
+                JSONObject().put(
+                    "audio",
                     JSONObject()
                         .put("mimeType", "audio/pcm;rate=$INPUT_SAMPLE_RATE")
                         .put("data", base64Pcm16k)
                 )
             )
+        }
+
+    fun buildTextInputMessage(text: String): JSONObject =
+        JSONObject().put(
+            "realtimeInput",
+            JSONObject().put("text", text)
         )
+
+    fun friendlyDisconnectReason(raw: String): String {
+        val lower = raw.lowercase()
+        return when {
+            lower.contains("401") || lower.contains("api key") || lower.contains("api_key") || lower.contains("unauthenticated") ->
+                "Invalid Gemini key — check Studio"
+            lower.contains("403") || lower.contains("permission") ->
+                "Gemini key permission blocked (403)"
+            lower.contains("429") || lower.contains("quota") || lower.contains("resource_exhausted") ->
+                "Free quota busy (429) — wait a sec"
+            lower.contains("404") || lower.contains("not found") ->
+                "Live model unavailable — retrying"
+            lower.contains("1007") || lower.contains("invalid") ->
+                "Live setup rejected — check trace"
+            lower.contains("unable to resolve") || lower.contains("timeout") || lower.contains("failed to connect") || lower.contains("network") ->
+                "Weak internet — check connection"
+            else -> raw.trim().take(48).ifBlank { "Live disconnected" }
+        }
+    }
 
     fun buildToolResponseMessage(
         callId: String,

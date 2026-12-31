@@ -108,13 +108,21 @@ object LiveAgentOverlayController {
         }
     }
 
-    // ─── Tap Ripple & Swipe Trail Animations ────────────────────────────
+    // ─── ARTEMIS-Style Gliding Visual Agent Cursor, Ripple & Swipe Trail ─
 
     fun showTapRipple(context: Context, x: Float, y: Float, label: String = "", doubleTap: Boolean = false) {
         mainHandler.post {
             val appCtx = context.applicationContext
             if (!Settings.canDrawOverlays(appCtx)) return@post
-            ensureIndicatorView(appCtx)?.triggerTap(x, y, label.take(20), doubleTap, Color.parseColor("#22D3EE"))
+            ensureIndicatorView(appCtx)?.triggerTap(x, y, label.take(22), doubleTap, Color.parseColor("#22D3EE"))
+        }
+    }
+
+    fun showCursorTyping(context: Context, x: Float, y: Float, label: String = "") {
+        mainHandler.post {
+            val appCtx = context.applicationContext
+            if (!Settings.canDrawOverlays(appCtx)) return@post
+            ensureIndicatorView(appCtx)?.triggerTyping(x, y, label.take(24), Color.parseColor("#A78BFA"))
         }
     }
 
@@ -122,7 +130,13 @@ object LiveAgentOverlayController {
         mainHandler.post {
             val appCtx = context.applicationContext
             if (!Settings.canDrawOverlays(appCtx)) return@post
-            ensureIndicatorView(appCtx)?.triggerSwipe(sx, sy, ex, ey, label.take(18), Color.parseColor("#22D3EE"))
+            ensureIndicatorView(appCtx)?.triggerSwipe(sx, sy, ex, ey, label.take(20), Color.parseColor("#22D3EE"))
+        }
+    }
+
+    fun hideCursor(context: Context) {
+        mainHandler.post {
+            indicatorView?.clearCursor()
         }
     }
 
@@ -509,8 +523,15 @@ object LiveAgentOverlayController {
     }
 
     private class ActionIndicatorView(context: Context) : View(context) {
-        private var mode = 0 // 0=none, 1=tap, 2=swipe
-        private var progress = 1f
+        private var mode = 0 // 0=none, 1=tap, 2=swipe, 3=typing
+        private var actionProgress = 1f
+        private var glideProgress = 1f
+        private var cursorAlpha = 0f
+        private var hasCursorPos = false
+        private var cursorFromX = 0f
+        private var cursorFromY = 0f
+        private var cursorX = 0f
+        private var cursorY = 0f
         private var tx = 0f
         private var ty = 0f
         private var sx = 0f
@@ -520,8 +541,13 @@ object LiveAgentOverlayController {
         private var isDouble = false
         private var tagText = ""
         private var accent = Color.parseColor("#22D3EE")
-        private var anim: ValueAnimator? = null
+        private var glideAnim: ValueAnimator? = null
+        private var actionAnim: ValueAnimator? = null
+        private var fadeAnim: ValueAnimator? = null
+        private val hideRunnable = Runnable { fadeOutCursor() }
+        private val trailPoints = ArrayDeque<Pair<Float, Float>>()
         private val d = context.resources.displayMetrics.density
+        private val pointerPath = android.graphics.Path()
 
         private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -529,25 +555,100 @@ object LiveAgentOverlayController {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
         }
+        private val cursorFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val cursorStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = 2f * d
+        }
+        private val cursorHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
         private val tagBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+        private val tagStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1f * d
+        }
         private val tagTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = 11f * d
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            textAlign = Paint.Align.CENTER
+            textAlign = Paint.Align.LEFT
+        }
+
+        private fun seedCursorStart(targetX: Float, targetY: Float) {
+            if (!hasCursorPos) {
+                val w = if (width > 0) width.toFloat() else resources.displayMetrics.widthPixels.toFloat()
+                val h = if (height > 0) height.toFloat() else resources.displayMetrics.heightPixels.toFloat()
+                cursorX = w * 0.84f
+                cursorY = h * 0.56f
+                hasCursorPos = true
+            }
+            cursorFromX = cursorX
+            cursorFromY = cursorY
+            trailPoints.clear()
+        }
+
+        private fun scheduleFadeOut() {
+            removeCallbacks(hideRunnable)
+            fadeAnim?.cancel()
+            cursorAlpha = 1f
+            postDelayed(hideRunnable, 1850L)
+        }
+
+        private fun fadeOutCursor() {
+            fadeAnim?.cancel()
+            val startAlpha = cursorAlpha
+            fadeAnim = ValueAnimator.ofFloat(startAlpha, 0f).apply {
+                duration = 280L
+                addUpdateListener {
+                    cursorAlpha = it.animatedValue as Float
+                    if (cursorAlpha <= 0.01f) {
+                        mode = 0
+                        trailPoints.clear()
+                    }
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+        fun clearCursor() {
+            removeCallbacks(hideRunnable)
+            glideAnim?.cancel()
+            actionAnim?.cancel()
+            fadeAnim?.cancel()
+            mode = 0
+            cursorAlpha = 0f
+            hasCursorPos = false
+            trailPoints.clear()
+            invalidate()
         }
 
         fun triggerTap(x: Float, y: Float, label: String, doubleTap: Boolean, accentColor: Int) {
+            seedCursorStart(x, y)
             mode = 1
             tx = x
             ty = y
             tagText = label
             isDouble = doubleTap
             accent = accentColor
-            startAnim(520L)
+            scheduleFadeOut()
+            startGlideThenAction(x, y, glideMs = 150L, actionMs = 600L)
+        }
+
+        fun triggerTyping(x: Float, y: Float, label: String, accentColor: Int) {
+            seedCursorStart(x, y)
+            mode = 3
+            tx = x
+            ty = y
+            tagText = label.ifBlank { "Typing…" }
+            isDouble = false
+            accent = accentColor
+            scheduleFadeOut()
+            startGlideThenAction(x, y, glideMs = 150L, actionMs = 950L)
         }
 
         fun triggerSwipe(x1: Float, y1: Float, x2: Float, y2: Float, label: String, accentColor: Int) {
+            seedCursorStart(x1, y1)
             mode = 2
             sx = x1
             sy = y1
@@ -555,60 +656,186 @@ object LiveAgentOverlayController {
             ey = y2
             tagText = label
             accent = accentColor
-            startAnim(500L)
-        }
-
-        private fun startAnim(durationMs: Long) {
-            anim?.cancel()
-            progress = 0f
-            anim = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = durationMs
+            scheduleFadeOut()
+            glideAnim?.cancel()
+            actionAnim?.cancel()
+            actionProgress = 0f
+            glideProgress = 0f
+            glideAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 120L
                 interpolator = DecelerateInterpolator()
                 addUpdateListener {
-                    progress = it.animatedValue as Float
+                    val p = it.animatedValue as Float
+                    glideProgress = p
+                    cursorX = cursorFromX + (sx - cursorFromX) * p
+                    cursorY = cursorFromY + (sy - cursorFromY) * p
+                    pushTrail(cursorX, cursorY)
+                    invalidate()
+                }
+                start()
+            }
+            actionAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+                startDelay = 100L
+                duration = 480L
+                interpolator = DecelerateInterpolator()
+                addUpdateListener {
+                    val p = it.animatedValue as Float
+                    actionProgress = p
+                    cursorX = sx + (ex - sx) * p
+                    cursorY = sy + (ey - sy) * p
+                    pushTrail(cursorX, cursorY)
                     invalidate()
                 }
                 start()
             }
         }
 
+        private fun startGlideThenAction(destX: Float, destY: Float, glideMs: Long, actionMs: Long) {
+            glideAnim?.cancel()
+            actionAnim?.cancel()
+            glideProgress = 0f
+            actionProgress = 0f
+            glideAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = glideMs
+                interpolator = DecelerateInterpolator()
+                addUpdateListener {
+                    val p = it.animatedValue as Float
+                    glideProgress = p
+                    cursorX = cursorFromX + (destX - cursorFromX) * p
+                    cursorY = cursorFromY + (destY - cursorFromY) * p
+                    pushTrail(cursorX, cursorY)
+                    invalidate()
+                }
+                start()
+            }
+            actionAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+                startDelay = (glideMs * 0.72f).toLong()
+                duration = actionMs
+                interpolator = DecelerateInterpolator()
+                addUpdateListener {
+                    actionProgress = it.animatedValue as Float
+                    invalidate()
+                }
+                start()
+            }
+        }
+
+        private fun pushTrail(x: Float, y: Float) {
+            trailPoints.addLast(x to y)
+            while (trailPoints.size > 10) trailPoints.removeFirst()
+        }
+
+        private fun drawPointerArrow(canvas: Canvas, x: Float, y: Float, scale: Float, alpha: Float, accentColor: Int) {
+            val r = Color.red(accentColor)
+            val g = Color.green(accentColor)
+            val b = Color.blue(accentColor)
+
+            // Soft glowing tip halo
+            cursorHaloPaint.color = Color.argb((alpha * 85).toInt(), r, g, b)
+            canvas.drawCircle(x, y, 13f * d * scale, cursorHaloPaint)
+
+            canvas.save()
+            canvas.translate(x, y)
+            canvas.scale(scale, scale)
+
+            // Sleek ARTEMIS-style arrow pointer anchored at tip (0,0)
+            pointerPath.reset()
+            pointerPath.moveTo(0f, 0f)
+            pointerPath.lineTo(0f, 22f * d)
+            pointerPath.lineTo(5.6f * d, 16.8f * d)
+            pointerPath.lineTo(10.2f * d, 24.5f * d)
+            pointerPath.lineTo(13.6f * d, 22.8f * d)
+            pointerPath.lineTo(9.0f * d, 15.2f * d)
+            pointerPath.lineTo(16.0f * d, 14.8f * d)
+            pointerPath.close()
+
+            cursorFillPaint.color = Color.argb((alpha * 255).toInt(), 255, 255, 255)
+            cursorStrokePaint.color = Color.argb((alpha * 245).toInt(), r, g, b)
+            canvas.drawPath(pointerPath, cursorFillPaint)
+            canvas.drawPath(pointerPath, cursorStrokePaint)
+            canvas.restore()
+        }
+
+        private fun drawActionBadge(canvas: Canvas, anchorX: Float, anchorY: Float, text: String, alpha: Float, accentColor: Int, showCaret: Boolean) {
+            if (text.isBlank()) return
+            val caretPad = if (showCaret) 8f * d else 0f
+            val pillW = tagTextPaint.measureText(text) + 20f * d + caretPad
+            val pillH = 24f * d
+            val screenW = if (width > 0) width.toFloat() else resources.displayMetrics.widthPixels.toFloat()
+            val left = (anchorX + 14f * d).let {
+                if (it + pillW > screenW - 12f * d) (anchorX - pillW - 10f * d).coerceAtLeast(12f * d) else it
+            }
+            val top = (anchorY - 34f * d).coerceAtLeast(72f * d)
+            val rect = RectF(left, top, left + pillW, top + pillH)
+            val r = Color.red(accentColor)
+            val g = Color.green(accentColor)
+            val b = Color.blue(accentColor)
+
+            tagBgPaint.color = Color.argb((alpha * 238).toInt(), 11, 18, 33)
+            tagStrokePaint.color = Color.argb((alpha * 200).toInt(), r, g, b)
+            canvas.drawRoundRect(rect, 12f * d, 12f * d, tagBgPaint)
+            canvas.drawRoundRect(rect, 12f * d, 12f * d, tagStrokePaint)
+
+            tagTextPaint.alpha = (alpha * 255).toInt()
+            canvas.drawText(text, left + 10f * d, top + 16f * d, tagTextPaint)
+
+            if (showCaret) {
+                val blinkOn = ((actionProgress * 6f).toInt() % 2) == 0
+                if (blinkOn) {
+                    val cx = left + pillW - 10f * d
+                    dotPaint.color = Color.argb((alpha * 255).toInt(), r, g, b)
+                    canvas.drawRect(cx, top + 6f * d, cx + 2.2f * d, top + pillH - 6f * d, dotPaint)
+                }
+            }
+        }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            if (mode == 0 || progress >= 1f) return
-            val fade = (1f - progress).coerceIn(0f, 1f)
+            if (cursorAlpha <= 0.01f && mode == 0) return
             val r = Color.red(accent)
             val g = Color.green(accent)
             val b = Color.blue(accent)
 
-            if (mode == 1) {
-                ringPaint.strokeWidth = 2.6f * d
-                ringPaint.color = Color.argb((fade * 235).toInt(), r, g, b)
-                canvas.drawCircle(tx, ty, (10f + progress * 30f) * d, ringPaint)
-                if (isDouble && progress > 0.2f) {
-                    val p2 = ((progress - 0.2f) / 0.8f).coerceIn(0f, 1f)
-                    ringPaint.color = Color.argb(((1f - p2) * 210).toInt(), r, g, b)
-                    canvas.drawCircle(tx, ty, (8f + p2 * 24f) * d, ringPaint)
+            // Draw subtle fading motion trail while gliding
+            if (trailPoints.size > 1 && cursorAlpha > 0.1f) {
+                var idx = 0
+                val n = trailPoints.size
+                for ((px, py) in trailPoints) {
+                    val frac = (idx + 1).toFloat() / n
+                    dotPaint.color = Color.argb((frac * cursorAlpha * 115).toInt(), r, g, b)
+                    canvas.drawCircle(px, py, (1.5f + frac * 2.5f) * d, dotPaint)
+                    idx++
                 }
-                dotPaint.color = Color.argb((fade * 240).toInt(), 255, 255, 255)
-                canvas.drawCircle(tx, ty, 4.5f * d, dotPaint)
+            }
 
-                if (tagText.isNotBlank()) {
-                    val pillW = tagTextPaint.measureText(tagText) + 18f * d
-                    val pillY = (ty - 42f * d).coerceAtLeast(80f * d)
-                    val rect = RectF(tx - pillW / 2f, pillY - 12f * d, tx + pillW / 2f, pillY + 12f * d)
-                    tagBgPaint.color = Color.argb((fade * 235).toInt(), 11, 18, 33)
-                    canvas.drawRoundRect(rect, 12f * d, 12f * d, tagBgPaint)
-                    tagTextPaint.alpha = (fade * 255).toInt()
-                    canvas.drawText(tagText, tx, pillY + 4f * d, tagTextPaint)
+            if (mode == 1 && actionProgress < 1f) {
+                val fade = (1f - actionProgress).coerceIn(0f, 1f)
+                ringPaint.strokeWidth = 2.8f * d
+                ringPaint.color = Color.argb((fade * 240).toInt(), r, g, b)
+                canvas.drawCircle(tx, ty, (8f + actionProgress * 32f) * d, ringPaint)
+                if (isDouble && actionProgress > 0.18f) {
+                    val p2 = ((actionProgress - 0.18f) / 0.82f).coerceIn(0f, 1f)
+                    ringPaint.color = Color.argb(((1f - p2) * 215).toInt(), r, g, b)
+                    canvas.drawCircle(tx, ty, (6f + p2 * 25f) * d, ringPaint)
                 }
-            } else if (mode == 2) {
-                val curX = sx + (ex - sx) * progress
-                val curY = sy + (ey - sy) * progress
-                linePaint.strokeWidth = 3f * d
-                linePaint.color = Color.argb((fade * 220).toInt(), r, g, b)
+            } else if (mode == 2 && actionProgress < 1f) {
+                val fade = (1f - actionProgress).coerceIn(0f, 1f)
+                val curX = sx + (ex - sx) * actionProgress
+                val curY = sy + (ey - sy) * actionProgress
+                linePaint.strokeWidth = 3.2f * d
+                linePaint.color = Color.argb((fade * 225).toInt(), r, g, b)
                 canvas.drawLine(sx, sy, curX, curY, linePaint)
-                dotPaint.color = Color.argb((fade * 255).toInt(), 255, 255, 255)
-                canvas.drawCircle(curX, curY, 5.5f * d, dotPaint)
+            } else if (mode == 3 && actionProgress < 1f) {
+                val pulse = 0.5f + 0.5f * kotlin.math.sin(actionProgress * Math.PI * 3.0).toFloat()
+                ringPaint.strokeWidth = 2.4f * d
+                ringPaint.color = Color.argb(((0.55f + 0.4f * pulse) * 230).toInt(), r, g, b)
+                canvas.drawCircle(tx, ty, (11f + pulse * 10f) * d, ringPaint)
+            }
+
+            if (hasCursorPos && cursorAlpha > 0.01f) {
+                val pressScale = if ((mode == 1 || mode == 3) && actionProgress in 0.01f..0.28f) 0.86f else 1.0f
+                drawPointerArrow(canvas, cursorX, cursorY, pressScale, cursorAlpha, accent)
+                drawActionBadge(canvas, cursorX, cursorY, tagText, cursorAlpha, accent, showCaret = mode == 3)
             }
         }
     }

@@ -524,7 +524,7 @@ class VaaniAccessibilityService : AccessibilityService() {
                 "Tap: ${label.take(18)}"
             )
             LiveAgentOverlayController.updateStep(this, "Tap: ${label.take(18)}")
-            delay(35L)
+            delay(130L)
         }
 
         // On Instagram (Stories tray, Reel overlays, custom views), ACTION_CLICK often returns true without opening anything!
@@ -624,14 +624,14 @@ class VaaniAccessibilityService : AccessibilityService() {
         val rect = Rect()
         target.getBoundsInScreen(rect)
         if (rect.width() > 0 && rect.height() > 0) {
-            LiveAgentOverlayController.showTapRipple(
+            LiveAgentOverlayController.showCursorTyping(
                 this,
                 rect.centerX().toFloat(),
                 rect.centerY().toFloat(),
-                "Type: ${text.take(14)}"
+                "Type: ${text.take(16)}"
             )
             LiveAgentOverlayController.updateStep(this, "Typing \"${text.take(22)}\"…")
-            delay(60L)
+            delay(145L)
             performTapGesture(rect.centerX().toFloat(), rect.centerY().toFloat())
         }
 

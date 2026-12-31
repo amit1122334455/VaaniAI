@@ -284,14 +284,7 @@ class FloatingBubbleService : Service() {
             gl.onFallbackRequired = { reason ->
                 uiHandler.post {
                     if (!liveLoopActive) return@post
-                    LiveAgentOverlayController.showHud(
-                        context = this@FloatingBubbleService,
-                        mode = HudMode.LISTENING,
-                        title = "Classic Voice Mode",
-                        subtitle = reason.take(40),
-                        onStop = { stopLiveSession(silent = true) }
-                    )
-                    startClassicListening()
+                    startClassicListening(fallbackReason = reason.take(48))
                 }
             }
             gl.onCallEnded = { reason ->
@@ -480,14 +473,15 @@ class FloatingBubbleService : Service() {
         startClassicListening()
     }
 
-    private fun startClassicListening() {
+    private fun startClassicListening(fallbackReason: String = "") {
         val app = application as VaaniApp
         setOrbState(OrbState.LISTENING)
         LiveAgentOverlayController.setGlowActive(this, true)
         LiveAgentOverlayController.showHud(
             context = this,
             mode = HudMode.LISTENING,
-            title = "Sun rahi hoon… boliye",
+            title = if (fallbackReason.isNotBlank()) "Classic • $fallbackReason" else "Sun rahi hoon… boliye",
+            subtitle = if (fallbackReason.isNotBlank()) "Classic Mode ($fallbackReason)" else "",
             heard = "",
             onStop = { stopLiveSession(silent = true) }
         )
@@ -768,6 +762,7 @@ class FloatingBubbleService : Service() {
         voiceManager?.stopSpeaking()
         bubbleView?.setAudioLevel(0f)
         LiveAgentOverlayController.setGlowActive(this, false)
+        LiveAgentOverlayController.hideCursor(this)
         setOrbState(OrbState.IDLE)
         if (!silent && !message.isNullOrBlank()) {
             LiveAgentOverlayController.showHud(

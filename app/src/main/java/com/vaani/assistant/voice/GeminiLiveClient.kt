@@ -86,13 +86,17 @@ class GeminiLiveClient(
     @Volatile
     private var setupReady = false
     @Volatile
-    private var triedFallbackModel = false
+    private var triedPreviewFallback = false
+    @Volatile
+    private var triedLegacyFallback = false
     @Volatile
     private var triedNoThinking = false
     @Volatile
     private var triedNoFastVad = false
     @Volatile
     private var currentModel = GeminiLiveProtocol.DEFAULT_LIVE_MODEL
+    @Volatile
+    private var useLegacyMediaChunks = false
 
     private val _isConnected = MutableStateFlow(false)
     val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
@@ -129,13 +133,16 @@ class GeminiLiveClient(
         stop(notifyEnd = false)
         active = true
         setupReady = false
-        triedFallbackModel = false
+        triedPreviewFallback = false
+        triedLegacyFallback = false
         triedNoThinking = false
         triedNoFastVad = false
+        useLegacyMediaChunks = false
         turnCompletePending = false
         pendingPlaybackChunks.set(0)
         currentModel = GeminiLiveProtocol.DEFAULT_LIVE_MODEL
-        openSocket(apiKey, currentModel, disableThinking = true, enableFastVad = true)
+        // Gemini 3.8 Live rejects thinkingConfig / thinkingLevel — omit by default per official docs.
+        openSocket(apiKey, currentModel, disableThinking = false, enableFastVad = true)
         return true
     }
 
@@ -203,35 +210,59 @@ class GeminiLiveClient(
     private fun handleDisconnect(reason: String) {
         if (!active) return
         val apiKey = preferences.getApiKey(AiProvider.GEMINI)
-        // If realtimeInputConfig rejected before setup completed, retry without it
+        val isLegacyModel = currentModel == GeminiLiveProtocol.LEGACY_LIVE_MODEL
+        if (!setupReady) {
+            traceStore?.record(
+                providerLabel = "Gemini Live",
+                toolName = "connect_error",
+                argsJson = JSONObject().put("model", currentModel).toString(),
+                latencyMs = 0L,
+                success = false,
+                detail = reason.take(160)
+            )
+        }
+        // If realtimeInputConfig rejected before setup completed, retry same model without it
         if (!setupReady && !triedNoFastVad && apiKey.isNotBlank() &&
             (reason.contains("realtime", true) || reason.contains("activity", true) || reason.contains("1007"))
         ) {
             triedNoFastVad = true
-            openSocket(apiKey, currentModel, disableThinking = !triedNoThinking, enableFastVad = false)
+            openSocket(apiKey, currentModel, disableThinking = isLegacyModel && !triedNoThinking, enableFastVad = false)
             return
         }
-        // If thinkingConfig rejected before setup completed, retry once without it on same model
-        if (!setupReady && !triedNoThinking && apiKey.isNotBlank() &&
+        // If thinkingConfig rejected on legacy model before setup completed, retry without it
+        if (!setupReady && isLegacyModel && !triedNoThinking && apiKey.isNotBlank() &&
             (reason.contains("thinking", true) || reason.contains("1007") || reason.contains("invalid", true))
         ) {
             triedNoThinking = true
             openSocket(apiKey, currentModel, disableThinking = false, enableFastVad = !triedNoFastVad)
             return
         }
-        // If preview model failed before setup completed, try latest alias once
-        if (!setupReady && !triedFallbackModel && apiKey.isNotBlank()) {
-            triedFallbackModel = true
+        // Fallback 1: gemini-3.1-flash-live-preview (same realtimeInput.audio protocol)
+        if (!setupReady && !triedPreviewFallback && apiKey.isNotBlank()) {
+            triedPreviewFallback = true
+            triedNoFastVad = false
+            useLegacyMediaChunks = false
             currentModel = GeminiLiveProtocol.FALLBACK_LIVE_MODEL
-            openSocket(apiKey, currentModel, disableThinking = !triedNoThinking, enableFastVad = !triedNoFastVad)
+            openSocket(apiKey, currentModel, disableThinking = false, enableFastVad = true)
+            return
+        }
+        // Fallback 2: legacy gemini-2.5-flash-native-audio-preview-12-2025 (legacy mediaChunks format)
+        if (!setupReady && !triedLegacyFallback && apiKey.isNotBlank()) {
+            triedLegacyFallback = true
+            triedNoFastVad = false
+            triedNoThinking = false
+            useLegacyMediaChunks = true
+            currentModel = GeminiLiveProtocol.LEGACY_LIVE_MODEL
+            openSocket(apiKey, currentModel, disableThinking = true, enableFastVad = true)
             return
         }
         val wasSetup = setupReady
+        val friendly = GeminiLiveProtocol.friendlyDisconnectReason(reason)
         stop(notifyEnd = false)
         if (!wasSetup) {
-            onFallbackRequired?.invoke(reason.take(80))
+            onFallbackRequired?.invoke(friendly)
         } else {
-            onCallEnded?.invoke(reason.take(80))
+            onCallEnded?.invoke(friendly)
         }
     }
 
@@ -424,39 +455,33 @@ class GeminiLiveClient(
 
             val shortBuf = ShortArray(800) // ~50ms low-latency chunks at 16kHz
             val byteBuf = ByteArray(shortBuf.size * 2)
-            val silenceBytes = ByteArray(shortBuf.size * 2)
-            val neuralVad = SileroVadEngine.open(context)
-            var lastSpeechAtMs = 0L
-            val streamStartMs = System.currentTimeMillis()
             try {
                 rec.startRecording()
                 while (isActive && active) {
                     val read = rec.read(shortBuf, 0, shortBuf.size)
                     if (read > 0) {
-                        val nowMs = System.currentTimeMillis()
-                        val decision = neuralVad.analyze(shortBuf, read, nowMs - streamStartMs)
-                        if (decision.isSpeech) lastSpeechAtMs = nowMs
-                        // Keep streaming real mic during speech + 700ms hangover; send quiet silence during steady noise/music
-                        val sendLiveAudio = !neuralVad.isNeuralActive || decision.isSpeech || (nowMs - lastSpeechAtMs) <= 700L
+                        // Stream real hardware-AEC/NS PCM directly so Gemini 3.8 Live's server-side VAD
+                        // & built-in proactive audio never miss soft Hindi speech (zero client-side muting drops).
                         if (!_isSpeaking.value) {
-                            _audioLevel.value = if (sendLiveAudio) GeminiLiveProtocol.pcmRmsNormalized(shortBuf, read) else 0f
+                            _audioLevel.value = GeminiLiveProtocol.pcmRmsNormalized(shortBuf, read)
                         }
-                        val b64 = if (sendLiveAudio) {
-                            ByteBuffer.wrap(byteBuf, 0, read * 2)
-                                .order(ByteOrder.LITTLE_ENDIAN)
-                                .asShortBuffer()
-                                .put(shortBuf, 0, read)
-                            Base64.encodeToString(byteBuf, 0, read * 2, Base64.NO_WRAP)
-                        } else {
-                            Base64.encodeToString(silenceBytes, 0, read * 2, Base64.NO_WRAP)
+                        ByteBuffer.wrap(byteBuf, 0, read * 2)
+                            .order(ByteOrder.LITTLE_ENDIAN)
+                            .asShortBuffer()
+                            .put(shortBuf, 0, read)
+                        val b64 = Base64.encodeToString(byteBuf, 0, read * 2, Base64.NO_WRAP)
+                        val sent = webSocket?.send(
+                            GeminiLiveProtocol.buildAudioChunkMessage(b64, legacyMediaChunks = useLegacyMediaChunks).toString()
+                        ) ?: false
+                        if (!sent) {
+                            handleDisconnect("Audio stream closed")
+                            break
                         }
-                        webSocket?.send(GeminiLiveProtocol.buildAudioChunkMessage(b64).toString())
                     }
                 }
             } catch (_: Exception) {
                 // Socket or mic closed
             } finally {
-                runCatching { neuralVad.close() }
                 releaseMic()
             }
         }
@@ -590,20 +615,7 @@ class GeminiLiveClient(
 
     fun sendTextContext(text: String) {
         if (!active || !setupReady || text.isBlank()) return
-        val msg = JSONObject().put(
-            "clientContent",
-            JSONObject()
-                .put(
-                    "turns",
-                    JSONArray().put(
-                        JSONObject()
-                            .put("role", "user")
-                            .put("parts", JSONArray().put(JSONObject().put("text", text)))
-                    )
-                )
-                .put("turnComplete", true)
-        )
-        webSocket?.send(msg.toString())
+        webSocket?.send(GeminiLiveProtocol.buildTextInputMessage(text).toString())
     }
 
     fun stop(notifyEnd: Boolean = true) {
@@ -667,8 +679,20 @@ Behave like a caring, sharp real human on a live phone call:
         "read_screen" -> "Reading screen…"
         "look_at_screen" -> "Looking at screen…"
         "tap_element" -> "Tapping ${args.optString("target_text").take(18)}…"
+        "phone_act" -> {
+            val steps = args.optJSONArray("steps")
+            val first = steps?.optJSONObject(0)
+            val action = first?.optString("action").orEmpty()
+            val target = first?.optString("target_text")?.ifBlank { first.optString("text") }.orEmpty().take(16)
+            when {
+                action.isNotBlank() && target.isNotBlank() -> "$action • $target"
+                action.isNotBlank() -> "$action (${steps?.length() ?: 1} steps)…"
+                else -> "Controlling screen…"
+            }
+        }
         "scroll_screen" -> "Scrolling ${args.optString("direction", "down")}…"
         "type_text" -> "Typing…"
+        "tap_at" -> "Tapping ${args.optString("label").ifBlank { "screen" }}…"
         "set_flashlight" -> "Flashlight…"
         "set_volume" -> "Volume…"
         "global_action" -> args.optString("action")

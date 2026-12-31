@@ -1048,7 +1048,7 @@ private fun StudioVoiceTab(
                 .fillMaxWidth()
                 .studioCard(cornerRadius = 22.dp, elevation = 8.dp)
         ) {
-            InsetToggleRow("Real-Time Call Mode (Gemini Live)", "Instant barge-in, natural voice & A-to-Z tools (needs Gemini key)", state.liveCallMode, onLiveCallModeChange)
+            InsetToggleRow("Real-Time Call Mode (Gemini 3.8 Live)", "Free-tier natural voice, instant barge-in & phone control (needs Gemini key)", state.liveCallMode, onLiveCallModeChange)
             StudioInsetDivider()
             InsetToggleRow("Hands-free continuous chat", "Auto-reopens mic after each reply", state.continuousVoiceMode, onContinuousModeChange)
             StudioInsetDivider()
@@ -1276,7 +1276,7 @@ private fun StudioAiTab(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        StudioSectionHeader("Optimization & Safety", badge = "v19.3", badgeTint = VaaniColors.Sage)
+        StudioSectionHeader("Optimization & Safety", badge = "v19.4", badgeTint = VaaniColors.Sage)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
